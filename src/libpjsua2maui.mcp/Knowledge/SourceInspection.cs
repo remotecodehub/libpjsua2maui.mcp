@@ -24,7 +24,7 @@ public sealed class SourceInspection
     private static readonly Regex OwnershipAssignmentPattern = new(@"\bswigCMemOwn\s*=\s*(?<value>[^;]+);", RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly Regex DisposeMethodPattern = new(@"\b(?:(?:public|protected|private|internal)\s+)?(?:(?:virtual|override|sealed)\s+)*void\s+Dispose\s*\((?<parameters>[^)]*)\)\s*\{", RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly Regex DelegateFieldPattern = new(@"\b(?:private|protected|internal|public)\s+(?:static\s+)?(?<type>[A-Za-z_][A-Za-z0-9_]*(?:Delegate|Callback)[A-Za-z0-9_]*)\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*;", RegexOptions.CultureInvariant | RegexOptions.Compiled);
-    private static readonly Regex GetCPtrCallPattern = new(@"\b(?<type>[A-Z][A-Za-z0-9_]*)\.getCPtr\s*\(", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex GetCPtrCallPattern = new(@"\b(?<type>[A-Z][A-Za-z0-9_]*)\.getCPtr\s*\((?<argument>[^)]*)\)", RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly Regex CallbackThreadGuardPattern = new(@"\bif\s*\([^)]*(?:Thread\.CurrentThread|Environment\.CurrentManagedThreadId|MainThread\.IsMainThread|SynchronizationContext\.Current)[^)]*\)\s*(?:\{\s*)?throw\b", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     /// <summary>Returns facts supported by one published source artifact.</summary>
@@ -87,7 +87,50 @@ public sealed class SourceInspection
             AddNativeLifecycleFacts(acquisition, artifact, content, provenance, lifecycle, ref coverage);
         }
 
+        if (artifact.Kind is ArtifactKind.ManagedSource or ArtifactKind.NativeSource or ArtifactKind.NativeHeader)
+        {
+            var audit = LifecycleInventoryAudit.Audit(acquisition, artifact, content, provenance, lifecycle);
+            lifecycle.AddRange(audit.UnparsedFacts);
+            coverage = coverage with
+            {
+                LifecycleSourceFilesConsidered = 1,
+                LifecycleManagedSourceFilesConsidered = artifact.Kind == ArtifactKind.ManagedSource ? 1 : 0,
+                LifecycleNativeSourceFilesConsidered = artifact.Kind == ArtifactKind.NativeSource ? 1 : 0,
+                LifecycleNativeHeaderFilesConsidered = artifact.Kind == ArtifactKind.NativeHeader ? 1 : 0,
+                LifecycleAuditCandidatesDiscovered = audit.CandidatesDiscovered,
+                LifecycleAuditCandidatesMatched = audit.CandidatesMatched,
+                LifecycleAuditCandidatesUnparsed = audit.UnparsedFacts.Count
+            };
+            foreach (var fact in audit.UnparsedFacts)
+            {
+                coverage = AddAuditedFactCoverage(coverage, fact.Kind);
+            }
+        }
+
         return new SourceInspectionResult(artifact, symbols.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(), relationships, lifecycle, provenance, coverage, diagnostics);
+    }
+
+    private static SourceInspectionCoverage AddAuditedFactCoverage(SourceInspectionCoverage coverage, LifecycleFactKind kind)
+    {
+        return coverage with
+        {
+            LifecycleCandidatesDiscovered = coverage.LifecycleCandidatesDiscovered + 1,
+            LifecycleCandidatesInspected = coverage.LifecycleCandidatesInspected + 1,
+            LifecycleUnparsed = coverage.LifecycleUnparsed + 1,
+            LifecycleRuntimeNotValidated = coverage.LifecycleRuntimeNotValidated + 1,
+            LifecycleCreationCandidates = coverage.LifecycleCreationCandidates + (kind == LifecycleFactKind.Creation ? 1 : 0),
+            LifecycleOwnershipCandidates = coverage.LifecycleOwnershipCandidates + (kind == LifecycleFactKind.Ownership ? 1 : 0),
+            LifecycleHandleCandidates = coverage.LifecycleHandleCandidates + (kind == LifecycleFactKind.Handle ? 1 : 0),
+            LifecycleDisposalCandidates = coverage.LifecycleDisposalCandidates + (kind == LifecycleFactKind.Disposal ? 1 : 0),
+            LifecycleFinalizationCandidates = coverage.LifecycleFinalizationCandidates + (kind == LifecycleFactKind.Finalization ? 1 : 0),
+            LifecycleNativeDestructionCandidates = coverage.LifecycleNativeDestructionCandidates + (kind == LifecycleFactKind.NativeDestruction ? 1 : 0),
+            LifecycleCallbackRegistrationCandidates = coverage.LifecycleCallbackRegistrationCandidates + (kind == LifecycleFactKind.CallbackRegistration ? 1 : 0),
+            LifecycleCallbackUnregistrationCandidates = coverage.LifecycleCallbackUnregistrationCandidates + (kind == LifecycleFactKind.CallbackUnregistration ? 1 : 0),
+            LifecycleDelegateRetentionCandidates = coverage.LifecycleDelegateRetentionCandidates + (kind == LifecycleFactKind.DelegateRetention ? 1 : 0),
+            LifecycleDirectorCandidates = coverage.LifecycleDirectorCandidates + (kind == LifecycleFactKind.DirectorLifecycle ? 1 : 0),
+            LifecycleDependencyCandidates = coverage.LifecycleDependencyCandidates + (kind is LifecycleFactKind.Dependency or LifecycleFactKind.InitializationOrder or LifecycleFactKind.ShutdownOrder ? 1 : 0),
+            LifecycleThreadingCandidates = coverage.LifecycleThreadingCandidates + (kind == LifecycleFactKind.ThreadingConstraint ? 1 : 0)
+        };
     }
 
     /// <summary>Correlates direct managed calls, P/Invoke declarations, wrapper bodies and pjproject sources.</summary>
@@ -196,6 +239,292 @@ public sealed class SourceInspection
             SwigCallsResolvedToPInvoke = resolvedSwigCalls,
             UnsupportedUnparsedConstructs = diagnostics.Count(item => item.Kind == SourceInspectionDiagnosticKind.Unparsed)
         }, diagnostics);
+    }
+
+    internal RepositoryLifecycleInspectionResult InspectRepositoryLifecycleFacts(
+        PackageAcquisitionResult acquisition,
+        SourceRepositoryDescriptor repository,
+        IReadOnlyList<KnowledgeRelationship> relationships)
+    {
+        ArgumentNullException.ThrowIfNull(acquisition);
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(relationships);
+        if (!IsPackageSourceCompatible(acquisition.Manifest.PackageVersion, repository))
+        {
+            return new RepositoryLifecycleInspectionResult([], new SourceInspectionCoverage());
+        }
+
+        var headerPaths = relationships
+            .Where(item => item.RelationshipType == "native-wrapper-to-pjproject-declaration")
+            .Select(item => item.Provenance?.SourceReference)
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Select(path => path!)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        var implementationPaths = relationships
+            .Where(item => item.RelationshipType == "pjproject-declaration-to-implementation")
+            .Select(item => item.Provenance?.SourceReference)
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Select(path => path!)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        var facts = new List<LifecycleFact>();
+        var consideredFiles = 0;
+        var missingFiles = 0;
+
+        foreach (var relativePath in headerPaths.Concat(implementationPaths).Distinct(StringComparer.Ordinal))
+        {
+            if (!TryResolveRepositorySourcePath(repository.PjprojectRootPath, relativePath, out var fullPath))
+            {
+                missingFiles++;
+                continue;
+            }
+
+            if (!File.Exists(fullPath))
+            {
+                missingFiles++;
+                continue;
+            }
+
+            consideredFiles++;
+            if (!implementationPaths.Contains(relativePath, StringComparer.Ordinal))
+            {
+                continue;
+            }
+
+            var content = File.ReadAllText(fullPath);
+            var provenance = RepositoryProvenance(
+                acquisition,
+                repository,
+                relativePath,
+                null,
+                "Lifecycle evidence was inspected directly from the pinned pjproject implementation.");
+            AddAccountRetentionEvidence(relativePath, content, provenance, facts);
+            AddCallCleanupEvidence(relativePath, content, provenance, facts);
+            AddEndpointLifecycleEvidence(relativePath, content, provenance, facts);
+        }
+
+        var coverage = new SourceInspectionCoverage
+        {
+            LifecyclePjprojectHeadersConsidered = headerPaths.Length,
+            LifecyclePjprojectImplementationsConsidered = implementationPaths.Length,
+            LifecycleRepositorySourceFilesConsidered = consideredFiles,
+            LifecycleRepositorySourceFilesMissing = missingFiles,
+            LifecycleCandidatesDiscovered = facts.Count,
+            LifecycleCandidatesInspected = facts.Count,
+            LifecycleRuntimeNotValidated = facts.Count,
+            LifecycleEstablished = facts.Count(fact => fact.Status == KnowledgeFactStatus.Established),
+            LifecyclePartial = facts.Count(fact => fact.Status == KnowledgeFactStatus.Partial),
+            LifecycleUnknown = facts.Count(fact => fact.Status == KnowledgeFactStatus.Unknown),
+            LifecycleUnparsed = facts.Count(fact => fact.Status == KnowledgeFactStatus.Unparsed),
+            LifecycleCreationCandidates = facts.Count(fact => fact.Kind == LifecycleFactKind.Creation),
+            LifecycleOwnershipCandidates = facts.Count(fact => fact.Kind == LifecycleFactKind.Ownership),
+            LifecycleHandleCandidates = facts.Count(fact => fact.Kind == LifecycleFactKind.Handle),
+            LifecycleDisposalCandidates = facts.Count(fact => fact.Kind == LifecycleFactKind.Disposal),
+            LifecycleFinalizationCandidates = facts.Count(fact => fact.Kind == LifecycleFactKind.Finalization),
+            LifecycleNativeDestructionCandidates = facts.Count(fact => fact.Kind == LifecycleFactKind.NativeDestruction),
+            LifecycleCallbackRegistrationCandidates = facts.Count(fact => fact.Kind == LifecycleFactKind.CallbackRegistration),
+            LifecycleCallbackUnregistrationCandidates = facts.Count(fact => fact.Kind == LifecycleFactKind.CallbackUnregistration),
+            LifecycleDelegateRetentionCandidates = facts.Count(fact => fact.Kind == LifecycleFactKind.DelegateRetention),
+            LifecycleDirectorCandidates = facts.Count(fact => fact.Kind == LifecycleFactKind.DirectorLifecycle),
+            LifecycleDependencyCandidates = facts.Count(fact => fact.Kind is LifecycleFactKind.Dependency or LifecycleFactKind.InitializationOrder or LifecycleFactKind.ShutdownOrder),
+            LifecycleThreadingCandidates = facts.Count(fact => fact.Kind == LifecycleFactKind.ThreadingConstraint)
+        };
+        return new RepositoryLifecycleInspectionResult(facts, coverage);
+    }
+
+    private static void AddAccountRetentionEvidence(
+        string path,
+        string content,
+        FactProvenance provenance,
+        ICollection<LifecycleFact> facts)
+    {
+        if (!path.EndsWith("account.cpp", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var retainedPointer = Regex.Match(
+            content,
+            @"\bpj_acc_cfg\.user_data\s*=\s*\(\s*void\s*\*\s*\)\s*this\s*;",
+            RegexOptions.CultureInvariant);
+        if (retainedPointer.Success)
+        {
+            facts.Add(CreateRepositoryLifecycleFact(
+                provenance,
+                content,
+                retainedPointer.Index,
+                Node(KnowledgeNodeKind.NativeSymbol, "pj::Account::create"),
+                LifecycleFactKind.Dependency,
+                KnowledgeFactStatus.Partial,
+                "Account::create stores this in pjsua_acc_config.user_data before registering the account.",
+                Node(KnowledgeNodeKind.NativeSymbol, "pjsua_acc_config::user_data"),
+                LifecycleOwnership.Unknown,
+                "pjsua_acc_config.user_data = (void*)this",
+                "pj::Account::create -> pjsua_acc_config.user_data",
+                "The full C-layer callback path, shutdown synchronization, and late-callback behavior are not established."));
+        }
+
+        var destructor = Regex.Match(content, @"\bAccount::~Account\s*\(\s*\)\s*\{", RegexOptions.CultureInvariant);
+        if (destructor.Success &&
+            TryGetBracedBody(content, destructor.Index + destructor.Length - 1, out var destructorBody, out _))
+        {
+            var shutdown = Regex.Match(destructorBody, @"\bshutdown\s*\(\s*\)\s*;", RegexOptions.CultureInvariant);
+            if (shutdown.Success)
+            {
+                facts.Add(CreateRepositoryLifecycleFact(
+                    provenance,
+                    content,
+                    destructor.Index + shutdown.Index,
+                    Node(KnowledgeNodeKind.NativeSymbol, "pj::Account::~Account"),
+                    LifecycleFactKind.ShutdownOrder,
+                    KnowledgeFactStatus.Partial,
+                    "The pjproject Account destructor invokes shutdown before the native Account object is destroyed.",
+                    Node(KnowledgeNodeKind.NativeSymbol, "pj::Account::shutdown"),
+                    LifecycleOwnership.Unknown,
+                    "Account::~Account -> shutdown()",
+                    "pj::Account::~Account -> pj::Account::shutdown",
+                    "The implementation does not prove that all outstanding callbacks have completed before destruction."));
+            }
+        }
+    }
+
+    private static void AddCallCleanupEvidence(
+        string path,
+        string content,
+        FactProvenance provenance,
+        ICollection<LifecycleFact> facts)
+    {
+        if (!path.EndsWith("call.cpp", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var destructor = Regex.Match(content, @"\bCall::~Call\s*\(\s*\)\s*\{", RegexOptions.CultureInvariant);
+        if (!destructor.Success ||
+            !TryGetBracedBody(content, destructor.Index + destructor.Length - 1, out var destructorBody, out _))
+        {
+            return;
+        }
+
+        var cleanup = Regex.Match(
+            destructorBody,
+            @"\bpjsua_call_(?:set_user_data|release_owner)\s*\(",
+            RegexOptions.CultureInvariant);
+        if (cleanup.Success)
+        {
+            var operation = cleanup.Value.TrimEnd('(');
+            facts.Add(CreateRepositoryLifecycleFact(
+                provenance,
+                content,
+                destructor.Index + cleanup.Index,
+                Node(KnowledgeNodeKind.NativeSymbol, "pj::Call::~Call"),
+                LifecycleFactKind.CallbackUnregistration,
+                KnowledgeFactStatus.Partial,
+                $"Call::~Call invokes {operation} to clear or release the PJSUA owner reference.",
+                Node(KnowledgeNodeKind.NativeSymbol, $"pjsua::{operation}"),
+                LifecycleOwnership.Unknown,
+                operation,
+                $"pj::Call::~Call -> {operation}",
+                "This source does not establish callback quiescence, behavior under concurrent callbacks, or runtime destruction safety."));
+        }
+    }
+
+    private static void AddEndpointLifecycleEvidence(
+        string path,
+        string content,
+        FactProvenance provenance,
+        ICollection<LifecycleFact> facts)
+    {
+        if (!path.EndsWith("endpoint.cpp", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var registration = Regex.Match(content, @"\bpj_thread_register\s*\(", RegexOptions.CultureInvariant);
+        if (registration.Success)
+        {
+            facts.Add(CreateRepositoryLifecycleFact(
+                provenance,
+                content,
+                registration.Index,
+                Node(KnowledgeNodeKind.NativeSymbol, "pj::Endpoint::libRegisterThread"),
+                LifecycleFactKind.ThreadingConstraint,
+                KnowledgeFactStatus.Established,
+                "The pinned Endpoint implementation registers a calling thread with pj_thread_register.",
+                Node(KnowledgeNodeKind.NativeSymbol, "pj_thread_register"),
+                operation: "pj_thread_register",
+                lastProvenEdge: "pj::Endpoint::libRegisterThread -> pj_thread_register",
+                missingEvidence: "This registration helper does not establish which callbacks run on which thread or impose a UI-thread affinity contract."));
+        }
+
+        var destructor = Regex.Match(content, @"\bEndpoint::~Endpoint\s*\(\s*\)\s*\{", RegexOptions.CultureInvariant);
+        if (!destructor.Success ||
+            !TryGetBracedBody(content, destructor.Index + destructor.Length - 1, out var destructorBody, out _))
+        {
+            return;
+        }
+
+        var audioDelete = Regex.Match(destructorBody, @"\bdelete\s+audioDevMgr\s*;", RegexOptions.CultureInvariant);
+        var videoDelete = Regex.Match(destructorBody, @"\bdelete\s+videoDevMgr\s*;", RegexOptions.CultureInvariant);
+        var destroy = Regex.Match(destructorBody, @"\blibDestroy\s*\(", RegexOptions.CultureInvariant);
+        if (audioDelete.Success && videoDelete.Success && destroy.Success &&
+            audioDelete.Index < destroy.Index && videoDelete.Index < destroy.Index)
+        {
+            facts.Add(CreateRepositoryLifecycleFact(
+                provenance,
+                content,
+                destructor.Index + destroy.Index,
+                Node(KnowledgeNodeKind.NativeSymbol, "pj::Endpoint::~Endpoint"),
+                LifecycleFactKind.ShutdownOrder,
+                KnowledgeFactStatus.Partial,
+                "Endpoint::~Endpoint deletes its audio and video device managers before invoking libDestroy.",
+                Node(KnowledgeNodeKind.NativeSymbol, "pj::Endpoint::libDestroy"),
+                LifecycleOwnership.Unknown,
+                "delete audioDevMgr; delete videoDevMgr; libDestroy()",
+                "audioDevMgr/videoDevMgr destruction -> Endpoint::libDestroy",
+                "This local destructor sequence does not establish application-level ordering with Account, Call, transport, or callback teardown."));
+        }
+    }
+
+    private static LifecycleFact CreateRepositoryLifecycleFact(
+        FactProvenance provenance,
+        string content,
+        int sourceIndex,
+        KnowledgeNodeReference subject,
+        LifecycleFactKind kind,
+        KnowledgeFactStatus status,
+        string value,
+        KnowledgeNodeReference? relatedSubject = null,
+        LifecycleOwnership? ownership = null,
+        string? operation = null,
+        string? lastProvenEdge = null,
+        string? missingEvidence = null)
+    {
+        return new LifecycleFact(
+            provenance.KnowledgeSet,
+            subject,
+            kind,
+            status,
+            value,
+            WithSourceLocation(provenance, content, sourceIndex),
+            status == KnowledgeFactStatus.Established ? KnowledgeConfidence.Confirmed : KnowledgeConfidence.Strong,
+            relatedSubject,
+            ownership,
+            operation,
+            lastProvenEdge,
+            missingEvidence,
+            KnowledgeFactStatus.NotValidated,
+            requiresRuntimeValidation: true);
+    }
+
+    private static bool TryResolveRepositorySourcePath(string root, string relativePath, out string fullPath)
+    {
+        var normalizedRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        fullPath = Path.GetFullPath(Path.Combine(root, relativePath.Replace('/', Path.DirectorySeparatorChar)));
+        return fullPath.StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase);
     }
 
     private static void AddPjprojectMappings(PackageAcquisitionResult acquisition, SourceRepositoryDescriptor repository, CppDefinition wrapper, KnowledgeNodeReference wrapperNode, ICollection<KnowledgeRelationship> relationships, ICollection<SourceInspectionDiagnostic> diagnostics, ref SourceInspectionCoverage coverage, bool packageSourceCompatible)
@@ -482,6 +811,94 @@ public sealed class SourceInspection
                 }
             }
 
+            foreach (Match method in ManagedMemberPattern.Matches(body))
+            {
+                var openBrace = method.Index + method.Length;
+                while (openBrace < body.Length && char.IsWhiteSpace(body[openBrace]))
+                {
+                    openBrace++;
+                }
+
+                if (openBrace >= body.Length || body[openBrace] != '{' ||
+                    !TryGetBracedBody(body, openBrace, out var methodBody, out _))
+                {
+                    continue;
+                }
+
+                var parameters = ParseManagedParameterNames(method.Groups["parameters"].Value);
+                foreach (Match invocation in PInvokeInvocationPattern.Matches(methodBody))
+                {
+                    foreach (Match argument in GetCPtrCallPattern.Matches(invocation.Groups["arguments"].Value))
+                    {
+                        var parameterName = argument.Groups["argument"].Value.Trim();
+                        var parameterIndex = parameters.FindIndex(parameter => parameter.Name.Equals(parameterName, StringComparison.Ordinal));
+                        if (parameterIndex < 0)
+                        {
+                            continue;
+                        }
+
+                        AddFact(
+                            LifecycleFactKind.Ownership,
+                            KnowledgeFactStatus.Partial,
+                            $"Managed parameter {parameterName} is passed through {argument.Groups["type"].Value}.getCPtr to pjsua2PINVOKE.{invocation.Groups["call"].Value}; this does not establish native retention or ownership transfer.",
+                            type.BodyStart + method.Index + invocation.Groups["arguments"].Index + argument.Index,
+                            $"pjsua2PINVOKE.{invocation.Groups["call"].Value} parameter {parameterName}",
+                            relatedSubject: Node(KnowledgeNodeKind.WrapperSymbol, $"pinvoke:{invocation.Groups["call"].Value}"),
+                            ownership: LifecycleOwnership.Unknown,
+                            lastProvenEdge: $"{type.Name}.{method.Groups["name"].Value}({parameterName}) -> {argument.Groups["type"].Value}.getCPtr -> pjsua2PINVOKE.{invocation.Groups["call"].Value}",
+                            missingEvidence: "The native wrapper and pjproject implementation must establish whether the parameter is borrowed, retained, or transferred.",
+                            valuePosition: LifecycleValuePosition.Parameter,
+                            valueName: parameterName,
+                            valueIndex: parameterIndex);
+                    }
+                }
+
+                var returnType = method.Groups["return"].Value.Trim();
+                if (returnType.Length == 0)
+                {
+                    continue;
+                }
+
+                var nativeCalls = PInvokeInvocationPattern.Matches(methodBody);
+                if (nativeCalls.Count == 0)
+                {
+                    continue;
+                }
+
+                var returnTypeName = returnType.Split('.').Last();
+                var wrapperCreations = FindReturnedWrapperCreations(methodBody, returnTypeName);
+                if (wrapperCreations.Count != 1)
+                {
+                    continue;
+                }
+
+                var creation = wrapperCreations[0];
+                var ownershipArgument = creation.Arguments.Count > 1 ? creation.Arguments[1].Trim() : string.Empty;
+                var ownership = ownershipArgument switch
+                {
+                    "true" => LifecycleOwnership.Owned,
+                    "false" => LifecycleOwnership.Borrowed,
+                    _ => LifecycleOwnership.Unknown
+                };
+                AddFact(
+                    LifecycleFactKind.Ownership,
+                    KnowledgeFactStatus.Partial,
+                    ownership switch
+                    {
+                        LifecycleOwnership.Owned => $"The returned {returnTypeName} wrapper is constructed with cMemoryOwn=true.",
+                        LifecycleOwnership.Borrowed => $"The returned {returnTypeName} wrapper is constructed with cMemoryOwn=false.",
+                        _ => $"The returned {returnTypeName} wrapper receives an ownership expression that is not a literal true or false."
+                    },
+                    type.BodyStart + method.Index + creation.SourceIndex,
+                    $"return wrapper via pjsua2PINVOKE.{nativeCalls[0].Groups["call"].Value}",
+                    relatedSubject: Node(KnowledgeNodeKind.ManagedSymbol, $"managed:{artifact.RelativePath}::{returnTypeName}"),
+                    ownership: ownership,
+                    lastProvenEdge: $"pjsua2PINVOKE.{nativeCalls[0].Groups["call"].Value} -> new {returnTypeName}(pointer, {ownershipArgument}) -> returned value",
+                    missingEvidence: "The native pointer origin, native deleter relationship, and complete lifetime of any non-owning result remain unproven.",
+                    valuePosition: LifecycleValuePosition.ReturnValue,
+                    valueName: returnTypeName);
+            }
+
             foreach (Match dispose in DisposeMethodPattern.Matches(body))
             {
                 if (!TryGetBracedBody(body, dispose.Index + dispose.Length - 1, out var disposeBody, out _))
@@ -566,12 +983,14 @@ public sealed class SourceInspection
                     LifecycleFactKind.DelegateRetention,
                     KnowledgeFactStatus.Established,
                     assigned
-                        ? $"The type declares delegate field {fieldName} and assigns it in the inspected source."
+                        ? $"The type declares delegate field {fieldName} and assigns it in the inspected source; this proves managed storage only."
                         : $"The type declares delegate field {fieldName}; the declaration is a managed reference location.",
                     type.BodyStart + delegateField.Index,
                     fieldName,
                     lastProvenEdge: $"Managed type -> delegate field {fieldName}",
-                    missingEvidence: assigned ? null : "The source does not show a delegate assignment or native callback lifetime.");
+                    missingEvidence: assigned
+                        ? "Native callback retention, release during disposal, and behavior after a late callback are not established."
+                        : "The source does not show a delegate assignment or native callback lifetime.");
             }
 
             foreach (Match call in PInvokeInvocationPattern.Matches(body))
@@ -586,10 +1005,12 @@ public sealed class SourceInspection
 
                 var isUnregistration = lowerName.Contains("unregister", StringComparison.Ordinal) ||
                     lowerName.Contains("remove", StringComparison.Ordinal) ||
-                    lowerName.Contains("clear", StringComparison.Ordinal);
+                    lowerName.Contains("clear", StringComparison.Ordinal) ||
+                    lowerName.Contains("director_disconnect", StringComparison.Ordinal);
                 var isRegistration = !isUnregistration &&
                     (lowerName.Contains("register", StringComparison.Ordinal) ||
                      lowerName.Contains("callback", StringComparison.Ordinal) ||
+                     lowerName.Contains("director_connect", StringComparison.Ordinal) ||
                      lowerName.EndsWith("_cb", StringComparison.Ordinal));
                 if (!isRegistration && !isUnregistration)
                 {
@@ -617,6 +1038,28 @@ public sealed class SourceInspection
                     "SwigDirectorConnect",
                     lastProvenEdge: "Generated managed type -> SwigDirectorConnect method",
                     missingEvidence: "A type-specific native director registration and callback lifetime are not established here.");
+            }
+
+            var directorCleanupInDispose = DisposeMethodPattern.Matches(body)
+                .Cast<Match>()
+                .Any(dispose =>
+                    TryGetBracedBody(body, dispose.Index + dispose.Length - 1, out var disposeBody, out _) &&
+                    Regex.IsMatch(
+                        disposeBody,
+                        @"\b(?:SwigDirectorDisconnect|[A-Za-z_][A-Za-z0-9_]*director_disconnect|unregister[A-Za-z0-9_]*callback)\b",
+                        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
+            if (directorMethod.Success &&
+                DisposeMethodPattern.IsMatch(body) &&
+                !directorCleanupInDispose)
+            {
+                AddFact(
+                    LifecycleFactKind.CallbackUnregistration,
+                    KnowledgeFactStatus.Partial,
+                    "The type connects SWIG director callbacks, but the inspected managed source contains no matching disconnect or unregister call in its disposal path.",
+                    type.BodyStart + directorMethod.Index,
+                    "director cleanup on Dispose",
+                    lastProvenEdge: $"{type.Name}.SwigDirectorConnect -> generated native director registration",
+                    missingEvidence: "Native wrapper destruction, delegate release, and late-callback synchronization must be inspected separately.");
             }
 
             foreach (Match dependency in GetCPtrCallPattern.Matches(body))
@@ -678,24 +1121,48 @@ public sealed class SourceInspection
             KnowledgeNodeReference? relatedSubject = null,
             LifecycleOwnership? ownership = null,
             string? lastProvenEdge = null,
-            string? missingEvidence = null)
+            string? missingEvidence = null,
+            LifecycleValuePosition? valuePosition = null,
+            string? valueName = null,
+            int? valueIndex = null)
         {
             var located = WithSourceLocation(provenance, content, sourceIndex);
-            lifecycle.Add(new LifecycleFact(
-                acquisition.Manifest.Identity,
-                FindSubject(sourceIndex),
-                kind,
-                status,
-                value,
-                located,
-                status is KnowledgeFactStatus.Established ? KnowledgeConfidence.Confirmed : KnowledgeConfidence.Strong,
-                relatedSubject,
-                ownership,
-                operation,
-                lastProvenEdge,
-                missingEvidence,
-                KnowledgeFactStatus.NotValidated,
-                requiresRuntimeValidation: true));
+            var subject = FindSubject(sourceIndex);
+            var confidence = status is KnowledgeFactStatus.Established ? KnowledgeConfidence.Confirmed : KnowledgeConfidence.Strong;
+            lifecycle.Add(valuePosition is null
+                ? new LifecycleFact(
+                    acquisition.Manifest.Identity,
+                    subject,
+                    kind,
+                    status,
+                    value,
+                    located,
+                    confidence,
+                    relatedSubject,
+                    ownership,
+                    operation,
+                    lastProvenEdge,
+                    missingEvidence,
+                    KnowledgeFactStatus.NotValidated,
+                    requiresRuntimeValidation: true)
+                : new LifecycleFact(
+                    valuePosition.Value,
+                    acquisition.Manifest.Identity,
+                    subject,
+                    kind,
+                    status,
+                    valueName,
+                    valueIndex,
+                    value,
+                    located,
+                    confidence,
+                    relatedSubject,
+                    ownership,
+                    operation,
+                    lastProvenEdge,
+                    missingEvidence,
+                    KnowledgeFactStatus.NotValidated,
+                    requiresRuntimeValidation: true));
 
             coverage = coverage with
             {
@@ -1029,6 +1496,126 @@ public sealed class SourceInspection
         return new ManagedMemberMatch($"{typeName}.{memberName}({parameters})", true);
     }
 
+    private static List<ManagedParameter> ParseManagedParameterNames(string parameters)
+    {
+        var parsed = new List<ManagedParameter>();
+        foreach (var parameter in SplitTopLevelArguments(parameters))
+        {
+            var declaration = parameter.Split('=', 2)[0].Trim();
+            var match = Regex.Match(declaration, @"(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*$", RegexOptions.CultureInvariant);
+            if (match.Success && declaration[..match.Index].Trim().Length > 0)
+            {
+                parsed.Add(new ManagedParameter(match.Groups["name"].Value));
+            }
+        }
+
+        return parsed;
+    }
+
+    private static IReadOnlyList<WrapperCreation> FindReturnedWrapperCreations(string methodBody, string returnType)
+    {
+        var creations = new List<WrapperCreation>();
+        var pattern = new Regex($@"\bnew\s+{Regex.Escape(returnType)}\s*\(", RegexOptions.CultureInvariant);
+        foreach (Match match in pattern.Matches(methodBody))
+        {
+            var openingParenthesis = methodBody.IndexOf('(', match.Index + match.Length - 1);
+            var closingParenthesis = FindMatchingDelimiter(methodBody, openingParenthesis, '(', ')');
+            if (closingParenthesis < 0)
+            {
+                continue;
+            }
+
+            var arguments = SplitTopLevelArguments(methodBody.Substring(openingParenthesis + 1, closingParenthesis - openingParenthesis - 1));
+            if (arguments.Count < 2)
+            {
+                continue;
+            }
+
+            var returnedDirectly = Regex.IsMatch(
+                methodBody,
+                $@"\breturn\b[^;]*\bnew\s+{Regex.Escape(returnType)}\s*\(",
+                RegexOptions.CultureInvariant);
+            var assignedLocal = Regex.Match(
+                methodBody[..match.Index],
+                @"(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*[^;]*$",
+                RegexOptions.CultureInvariant);
+            var returnedLocal = assignedLocal.Success &&
+                Regex.IsMatch(
+                    methodBody,
+                    $@"\breturn\s+{Regex.Escape(assignedLocal.Groups["name"].Value)}\s*;",
+                    RegexOptions.CultureInvariant);
+            if (returnedDirectly || returnedLocal)
+            {
+                creations.Add(new WrapperCreation(match.Index, arguments));
+            }
+        }
+
+        return creations;
+    }
+
+    private static IReadOnlyList<string> SplitTopLevelArguments(string arguments)
+    {
+        var result = new List<string>();
+        var start = 0;
+        var parentheses = 0;
+        var brackets = 0;
+        var angles = 0;
+        for (var index = 0; index < arguments.Length; index++)
+        {
+            switch (arguments[index])
+            {
+                case '(':
+                    parentheses++;
+                    break;
+                case ')':
+                    parentheses--;
+                    break;
+                case '[':
+                    brackets++;
+                    break;
+                case ']':
+                    brackets--;
+                    break;
+                case '<':
+                    angles++;
+                    break;
+                case '>':
+                    angles--;
+                    break;
+                case ',' when parentheses == 0 && brackets == 0 && angles == 0:
+                    result.Add(arguments[start..index].Trim());
+                    start = index + 1;
+                    break;
+            }
+        }
+
+        var final = arguments[start..].Trim();
+        if (final.Length > 0)
+        {
+            result.Add(final);
+        }
+
+        return result;
+    }
+
+    private static int FindMatchingDelimiter(string content, int openingIndex, char opening, char closing)
+    {
+        var depth = 0;
+        for (var index = openingIndex; index < content.Length; index++)
+        {
+            if (content[index] == opening)
+            {
+                depth++;
+            }
+            else if (content[index] == closing && --depth == 0)
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
     private static int CountManagedMembers(string content)
     {
         return Regex.Matches(content, @"\b(?:public|protected|private|internal)\s+(?:static\s+|virtual\s+|override\s+|sealed\s+|async\s+)*[A-Za-z_][A-Za-z0-9_<>,.?\[\]]*\s+[A-Za-z_][A-Za-z0-9_]*\s*(?:\(|\{)", RegexOptions.CultureInvariant).Count;
@@ -1360,6 +1947,8 @@ public sealed class SourceInspection
     }
 
     private sealed record ManagedMemberMatch(string Identity, bool IsDelimited);
+    private sealed record ManagedParameter(string Name);
+    private sealed record WrapperCreation(int SourceIndex, IReadOnlyList<string> Arguments);
     private sealed record ManagedMemberClassification
     {
         public int Applicable { get; init; }

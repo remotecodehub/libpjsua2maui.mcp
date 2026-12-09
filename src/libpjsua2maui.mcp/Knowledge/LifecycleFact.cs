@@ -40,6 +40,56 @@ public sealed record LifecycleFact
         }
     }
 
+    /// <summary>Creates a lifecycle fact tied to a managed parameter or returned value.</summary>
+    public LifecycleFact(
+        LifecycleValuePosition valuePosition,
+        KnowledgeSetIdentity knowledgeSet,
+        KnowledgeNodeReference subject,
+        LifecycleFactKind kind,
+        KnowledgeFactStatus status,
+        string? valueName = null,
+        int? valueIndex = null,
+        string? value = null,
+        FactProvenance? provenance = null,
+        KnowledgeConfidence confidence = KnowledgeConfidence.Unknown,
+        KnowledgeNodeReference? relatedSubject = null,
+        LifecycleOwnership? ownership = null,
+        string? operation = null,
+        string? lastProvenEdge = null,
+        string? missingEvidence = null,
+        KnowledgeFactStatus runtimeStatus = KnowledgeFactStatus.NotValidated,
+        bool requiresRuntimeValidation = true)
+        : this(
+            knowledgeSet,
+            subject,
+            kind,
+            status,
+            value,
+            provenance,
+            confidence,
+            relatedSubject,
+            ownership,
+            operation,
+            lastProvenEdge,
+            missingEvidence,
+            runtimeStatus,
+            requiresRuntimeValidation)
+    {
+        if (!Enum.IsDefined(valuePosition))
+        {
+            throw new ArgumentOutOfRangeException(nameof(valuePosition));
+        }
+
+        if (valueIndex is < 0 || (valuePosition == LifecycleValuePosition.ReturnValue && valueIndex is not null))
+        {
+            throw new ArgumentOutOfRangeException(nameof(valueIndex));
+        }
+
+        ValuePosition = valuePosition;
+        ValueName = OptionalText(valueName, nameof(valueName));
+        ValueIndex = valueIndex;
+    }
+
     public KnowledgeSetIdentity KnowledgeSet { get; }
 
     public KnowledgeNodeReference Subject { get; }
@@ -67,6 +117,15 @@ public sealed record LifecycleFact
     public KnowledgeFactStatus RuntimeStatus { get; }
 
     public bool RequiresRuntimeValidation { get; }
+
+    /// <summary>Identifies a parameter or return-value boundary when the fact is boundary-specific.</summary>
+    public LifecycleValuePosition? ValuePosition { get; private init; }
+
+    /// <summary>The parameter name or managed return type associated with the boundary fact.</summary>
+    public string? ValueName { get; private init; }
+
+    /// <summary>The zero-based parameter position when <see cref="ValuePosition"/> is <see cref="LifecycleValuePosition.Parameter"/>.</summary>
+    public int? ValueIndex { get; private init; }
 
     private static string? OptionalText(string? value, string parameterName)
     {

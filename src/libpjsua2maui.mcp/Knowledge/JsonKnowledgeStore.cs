@@ -272,6 +272,9 @@ public sealed class JsonKnowledgeStore : IKnowledgeStore
         public string? Status { get; set; }
         public string? Confidence { get; set; }
         public string? Value { get; set; }
+        public string? ValuePosition { get; set; }
+        public string? ValueName { get; set; }
+        public int? ValueIndex { get; set; }
         public string? Ownership { get; set; }
         public string? Operation { get; set; }
         public string? LastProvenEdge { get; set; }
@@ -287,6 +290,9 @@ public sealed class JsonKnowledgeStore : IKnowledgeStore
             Status = x.Status.ToString(),
             Confidence = x.Confidence.ToString(),
             Value = x.Value,
+            ValuePosition = x.ValuePosition?.ToString(),
+            ValueName = x.ValueName,
+            ValueIndex = x.ValueIndex,
             Ownership = x.Ownership?.ToString(),
             Operation = x.Operation,
             LastProvenEdge = x.LastProvenEdge,
@@ -301,17 +307,45 @@ public sealed class JsonKnowledgeStore : IKnowledgeStore
                 !TryParseEnum(Kind, out LifecycleFactKind kind) ||
                 !TryParseEnum(Status, out KnowledgeFactStatus status) ||
                 !TryParseEnum(Confidence ?? KnowledgeConfidence.Unknown.ToString(), out KnowledgeConfidence confidence) ||
+                !TryParseOptionalEnum(ValuePosition, out LifecycleValuePosition? valuePosition) ||
                 !TryParseOptionalEnum(Ownership, out LifecycleOwnership? ownership) ||
                 !TryParseEnum(RuntimeStatus ?? KnowledgeFactStatus.NotValidated.ToString(), out KnowledgeFactStatus runtimeStatus))
             {
                 throw new InvalidDataException("Invalid lifecycle fact.");
             }
 
+            if (valuePosition is null)
+            {
+                if (ValueName is not null || ValueIndex is not null)
+                {
+                    throw new InvalidDataException("Lifecycle value details require a value position.");
+                }
+
+                return new LifecycleFact(
+                    identity,
+                    Subject.ToModel(),
+                    kind,
+                    status,
+                    Value,
+                    Provenance?.ToModel(identity),
+                    confidence,
+                    RelatedSubject?.ToModel(),
+                    ownership,
+                    Operation,
+                    LastProvenEdge,
+                    MissingEvidence,
+                    runtimeStatus,
+                    RequiresRuntimeValidation);
+            }
+
             return new LifecycleFact(
+                valuePosition.Value,
                 identity,
                 Subject.ToModel(),
                 kind,
                 status,
+                ValueName,
+                ValueIndex,
                 Value,
                 Provenance?.ToModel(identity),
                 confidence,

@@ -46,7 +46,7 @@ The published managed TFMs are:
 - `net11.0-android37.0`;
 - `net11.0-ios27.2`;
 - `net11.0-maccatalyst27.2`;
-- `net10.0-windows10.0.19041`.
+- `net11.0-windows10.0.19041`.
 
 XML documentation continues to be read per TFM from `/lib/<tfm>/`. Generated XML does not require `<summary>`: `///` comments may appear directly as member text, while `<param>` is used where applicable.
 
@@ -113,27 +113,38 @@ The model associates lifecycle facts with a managed type or generated wrapper wh
 - SWIG director infrastructure;
 - `getCPtr` dependencies and explicit thread/context guards.
 
-Extracted facts distinguish static evidence status from runtime status. Runtime status remains `NotValidated`; names, comments, generated patterns, and static control flow do not prove runtime safety, callback behavior, thread affinity, or destruction ordering. Package artifact facts carry the acquired package hash and package version; repository-source facts retain the producer and pjproject revision chain independently.
+Managed boundary facts now distinguish `Parameter` from `ReturnValue` and preserve the parameter name and zero-based index where the generated method signature and `getCPtr` call can be delimited. A pass-through parameter remains `Unknown` ownership and `Partial`; the call alone does not establish native borrowing, retention, or transfer. For returned wrapper objects, literal `cMemoryOwn=true` and `false` are recorded as managed-wrapper `Owned` and `Borrowed` classifications respectively, but the result remains `Partial` until the native pointer origin, destruction path, and complete lifetime are linked. Non-literal ownership expressions remain `Unknown`.
+
+An independent token-based lifecycle inventory now scans every acquired managed source, native source, and native header that the package extractor reads. It compares its independently discovered constructs with primary lifecycle facts; unmatched constructs receive provenance-backed `Unparsed` facts rather than disappearing from the denominator. The counters separately report source files considered, candidates discovered/matched/unparsed, and distinct relevant pjproject headers and implementations resolved by the package mapping flow. This is a bounded lexical audit of lifecycle indicators, not a C# or C++ semantic parser and not proof that every lifecycle-relevant API has been found.
+
+The pinned pjproject implementations add source-located evidence for selected native lifetime and thread operations when their files are part of the resolved mapping set. This includes `Account::create` storing `this` in `pjsua_acc_config.user_data`, `Account::~Account` calling `shutdown`, the call-owner cleanup in `Call::~Call`, `pj_thread_register`, and the local `Endpoint::~Endpoint` destruction sequence. These facts identify source-level operations only; they do not prove callback quiescence, application-level parent/child ordering, thread affinity, or runtime safety.
+
+For SWIG director types, delegate fields establish managed storage only. If the managed source connects directors but has no corresponding disconnect/unregister call in its disposal path, that gap is emitted as `Partial`; native destructor cleanup and late-callback behavior remain unproven. Extracted facts distinguish static evidence status from runtime status. Runtime status remains `NotValidated`; names, comments, generated patterns, and static control flow do not prove runtime safety, callback behavior, thread affinity, or destruction ordering. Package artifact facts carry the acquired package hash and package version; repository-source facts retain the producer and pjproject revision chain independently.
 
 The following remain genuinely unresolved unless supported by sufficient source evidence:
 
 - complete ownership semantics for each type, parameter, and return value;
-- ownership transfer between C++ and C#;
+- ownership transfer between C++ and C# beyond explicit managed wrapper flags;
 - complete distinction between owned and borrowed references;
 - retention and release of delegates/callbacks;
 - behavior of late callbacks after `Dispose`;
-- complete destruction order among `Endpoint`, accounts, calls, media, transports, and other resources;
+- complete destruction order among `Endpoint`, accounts, calls, media, transports, and other resources; the local destructor sequences found in selected pjproject sources do not establish application-level ordering;
 - thread affinity and callback execution context;
 - native memory semantics for specific buffers, parameters, and return values.
 
-The current extraction is not an exhaustive semantic analyzer. Unsupported or incomplete source constructs must remain `Unparsed`, and source candidates that lack ownership or lifetime proof remain `Partial` or `Unknown` with their evidence gap recorded. The lifecycle tests and both mandatory quality targets pass; Phase 2D stays in progress because the remaining acceptance items are not all demonstrated. Phase 2E has not started.
+The current extraction is not an exhaustive semantic analyzer. Unsupported or incomplete source constructs must remain `Unparsed`, and source candidates that lack ownership or lifetime proof remain `Partial` or `Unknown` with their evidence gap recorded. Independent-audit counters demonstrate reconciliation only for the listed lexical candidate classes, not semantic completeness. Phase 2D stays in progress because the remaining acceptance items are not all demonstrated. Phase 2E has not started.
 
 The production-flow integration test acquired and inspected both package baselines. Its lifecycle counters are source-pattern candidate counts, not a denominator for every lifecycle-relevant API or proof of complete semantic coverage:
 
 | Package | Lifecycle types discovered / inspected | Candidates discovered / inspected | Established | Partial | Unknown | Unparsed | Not applicable | Runtime `NotValidated` |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `2.17.0.5` | 1,077 / 1,077 | 15,384 / 15,384 | 7,708 | 6,848 | 828 | 0 | 0 | 15,384 |
-| `2.18.0` | 1,085 / 1,085 | 15,552 / 15,552 | 7,788 | 6,928 | 836 | 0 | 0 | 15,552 |
+| `2.17.0.5` | 1,077 / 1,077 | 18,513 / 18,513 | 7,709 | 9,424 | 828 | 552 | 0 | 18,513 |
+| `2.18.0` | 1,085 / 1,085 | 18,709 / 18,709 | 7,789 | 9,528 | 836 | 556 | 0 | 18,709 |
+
+| Package | Package source files (managed / native source / native header) | Independent audit candidates (discovered = matched + unparsed) | Mapped pjproject headers / implementations | Distinct repository source files (considered / missing) |
+|---|---:|---:|---:|---:|
+| `2.17.0.5` | 1,274 (1,262 / 4 / 8) | 11,984 (11,432 + 552) | 13 / 9 | 13 / 0 |
+| `2.18.0` | 1,290 (1,278 / 4 / 8) | 12,120 (11,564 + 556) | 14 / 10 | 14 / 0 |
 
 These are static inspection results from the packages identified in `phase2c-native-mapping-baseline-report.md`. Runtime behavior remains unvalidated. Reproduce the baseline run with:
 
@@ -141,7 +152,7 @@ These are static inspection results from the packages identified in `phase2c-nat
 dotnet test --project .\tests\libpjsua2maui.mcp.integrationtests\libpjsua2maui.mcp.integrationtests.csproj -c Release --filter-class libpjsua2maui.mcp.integrationtests.MCP.Phase2CBaselineIntegrationTests
 ```
 
-The unit quality targets `QualityGate` and `QualityGateExecutable` both passed with the default 85% threshold: 94.35% line, 85.11% branch, and 97.81% method coverage. These are test-code coverage metrics, not lifecycle evidence coverage.
+The unit quality targets `QualityGate` and `QualityGateExecutable` both passed with the default 85% threshold. Each ran 211 tests and reported 95.82% line, 85.33% branch, and 98.1% method coverage. These are test-code coverage metrics, not lifecycle evidence coverage.
 
 Known generic SWIG patterns are not used as substitutes for library-specific evidence.
 

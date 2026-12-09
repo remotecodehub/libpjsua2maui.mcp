@@ -140,6 +140,13 @@ public sealed class PackageKnowledgeExtractor : IPackageKnowledgeExtractor
             relationships.AddRange(repositoryInspection.Relationships);
             sourceCoverage = sourceCoverage.Add(repositoryInspection.Coverage);
             sourceDiagnostics.AddRange(repositoryInspection.Diagnostics);
+
+            var repositoryLifecycle = sourceInspector.InspectRepositoryLifecycleFacts(
+                acquisition,
+                _sourceRepository,
+                repositoryInspection.Relationships);
+            lifecycleFacts.AddRange(repositoryLifecycle.Facts);
+            sourceCoverage = sourceCoverage.Add(repositoryLifecycle.Coverage);
         }
 
         var nativeInspector = new NativeBinaryInspector();

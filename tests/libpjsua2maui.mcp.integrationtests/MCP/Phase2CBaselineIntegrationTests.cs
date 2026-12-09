@@ -20,6 +20,12 @@ public sealed class Phase2CBaselineIntegrationTests
 
         try
         {
+            var legacyProducerRoot = await ArchiveRepositoryAsync(
+                producerRoot,
+                "7dfdd229f944b5f236b27cc19cdc97c3cf717567",
+                "src/libpjsua2maui/Platforms/Windows/pjsua2maui/pjsua2/Account.cs",
+                temporaryStorage);
+            Assert.True(File.Exists(Path.Combine(legacyProducerRoot, "src", "libpjsua2maui", "Platforms", "Windows", "pjsua2maui", "pjsua2", "Account.cs")));
             using var httpClient = new HttpClient();
             var acquirer = new PackageAcquirer(
                 httpClient,
@@ -31,7 +37,7 @@ public sealed class Phase2CBaselineIntegrationTests
             var current = await acquirer.AcquireAsync("2.18.0", TestContext.Current.CancellationToken);
 
             var legacyDescriptor = new SourceRepositoryDescriptor(
-                producerRoot,
+                legacyProducerRoot,
                 "https://github.com/remotecodehub/libpjsua2maui.git",
                 "7dfdd229f944b5f236b27cc19cdc97c3cf717567",
                 "v2.17.0.5",
@@ -59,6 +65,8 @@ public sealed class Phase2CBaselineIntegrationTests
             Assert.Equal("2.18.0", currentReport.Version);
             AssertLifecycleBaseline(legacyResult, legacy, legacyReport, "7dfdd229f944b5f236b27cc19cdc97c3cf717567", "5a457451fa2712ba18e12b01738e8ff3af2b26fd");
             AssertLifecycleBaseline(currentResult, current, currentReport, "97c4f575c2eedb6c4a362a9e9ab9226a1cb22769", "bd4a7189d83d94237b6f42f3b8274664dbe6ff94");
+            AssertLifecycleAudit(legacyResult, legacyReport);
+            AssertLifecycleAudit(currentResult, currentReport);
             Assert.NotEmpty(legacyReport.NativeRids);
             Assert.NotEmpty(currentReport.NativeRids);
             Assert.Contains("iossimulator-x64", legacyReport.NativeRids);
@@ -153,6 +161,17 @@ public sealed class Phase2CBaselineIntegrationTests
             result.SourceCoverage.LifecycleUnparsed,
             result.SourceCoverage.LifecycleNotApplicable,
             result.SourceCoverage.LifecycleRuntimeNotValidated,
+            result.SourceCoverage.LifecycleSourceFilesConsidered,
+            result.SourceCoverage.LifecycleManagedSourceFilesConsidered,
+            result.SourceCoverage.LifecycleNativeSourceFilesConsidered,
+            result.SourceCoverage.LifecycleNativeHeaderFilesConsidered,
+            result.SourceCoverage.LifecycleAuditCandidatesDiscovered,
+            result.SourceCoverage.LifecycleAuditCandidatesMatched,
+            result.SourceCoverage.LifecycleAuditCandidatesUnparsed,
+            result.SourceCoverage.LifecyclePjprojectHeadersConsidered,
+            result.SourceCoverage.LifecyclePjprojectImplementationsConsidered,
+            result.SourceCoverage.LifecycleRepositorySourceFilesConsidered,
+            result.SourceCoverage.LifecycleRepositorySourceFilesMissing,
             result.LifecycleFacts.Count,
             result.Relationships.Count(item => item.Status == KnowledgeFactStatus.Established),
             result.Relationships.Count(item => item.Status == KnowledgeFactStatus.Partial),
@@ -190,9 +209,75 @@ public sealed class Phase2CBaselineIntegrationTests
             Assert.Equal(report.Sha256, fact.Provenance!.PackageHash);
             Assert.Equal(producerRevision, fact.Provenance.Revision);
             Assert.Equal(pjprojectRevision, fact.Provenance.PjprojectRevision);
-            Assert.NotNull(fact.Provenance.ArtifactPath);
+            Assert.True(
+                fact.Provenance.ArtifactPath is not null ||
+                fact.Provenance.Kind == ProvenanceKind.RepositorySource && fact.Provenance.SourceReference is not null);
             Assert.NotNull(fact.Provenance.SourceLine);
         });
+    }
+
+    private static void AssertLifecycleAudit(PackageExtractionResult extraction, BaselineReport report)
+    {
+        Assert.True(report.LifecycleSourceFilesConsidered > 0);
+        Assert.Equal(report.LifecycleSourceFilesConsidered,
+            report.LifecycleManagedSourceFilesConsidered +
+            report.LifecycleNativeSourceFilesConsidered +
+            report.LifecycleNativeHeaderFilesConsidered);
+        Assert.Equal(
+            report.LifecycleAuditCandidatesDiscovered,
+            report.LifecycleAuditCandidatesMatched + report.LifecycleAuditCandidatesUnparsed);
+        Assert.True(report.LifecyclePjprojectHeadersConsidered > 0);
+        Assert.True(report.LifecyclePjprojectImplementationsConsidered > 0);
+        Assert.InRange(
+            report.LifecycleRepositorySourceFilesConsidered + report.LifecycleRepositorySourceFilesMissing,
+            Math.Max(report.LifecyclePjprojectHeadersConsidered, report.LifecyclePjprojectImplementationsConsidered),
+            report.LifecyclePjprojectHeadersConsidered + report.LifecyclePjprojectImplementationsConsidered);
+        Assert.All(extraction.LifecycleFacts.Where(fact => fact.Provenance?.Kind == ProvenanceKind.RepositorySource), fact =>
+        {
+            Assert.Equal(report.Version == "2.17.0.5"
+                    ? "5a457451fa2712ba18e12b01738e8ff3af2b26fd"
+                    : "bd4a7189d83d94237b6f42f3b8274664dbe6ff94",
+                fact.Provenance!.PjprojectRevision);
+        });
+    }
+
+    private static async Task<string> ArchiveRepositoryAsync(
+        string repositoryRoot,
+        string revision,
+        string relativePath,
+        string temporaryParent)
+    {
+        Directory.CreateDirectory(temporaryParent);
+        var archivePath = Path.Combine(temporaryParent, $"producer-{revision}.tar");
+        var outputDirectory = Path.Combine(temporaryParent, $"producer-{revision}");
+        Directory.CreateDirectory(outputDirectory);
+
+        using var process = Process.Start(new ProcessStartInfo
+        {
+            FileName = "git",
+            Arguments = "-C \"" + repositoryRoot + "\" archive --format=tar " + revision + " -- \"" + relativePath + "\"",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        }) ?? throw new InvalidOperationException("Unable to start git archive for the producer revision.");
+
+        await using (var archive = File.Create(archivePath))
+        {
+            await process.StandardOutput.BaseStream.CopyToAsync(archive);
+        }
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+        if (process.ExitCode != 0)
+        {
+            throw new InvalidOperationException(await process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken));
+        }
+
+        await using (var archiveStream = File.OpenRead(archivePath))
+        {
+            await TarFile.ExtractToDirectoryAsync(archiveStream, outputDirectory, overwriteFiles: true, TestContext.Current.CancellationToken);
+        }
+        File.Delete(archivePath);
+        return outputDirectory;
     }
 
     private static async Task DownloadPackageAsync(HttpClient httpClient, string storageDirectory, string version)
@@ -222,7 +307,7 @@ public sealed class Phase2CBaselineIntegrationTests
         using var process = Process.Start(new ProcessStartInfo
         {
             FileName = "git",
-            Arguments = "-C \"" + pjprojectRoot + "\" archive --format=tar 5a457451fa2712ba18e12b01738e8ff3af2b26fd",
+            Arguments = "-C \"" + pjprojectRoot + "\" archive --format=tar 5a457451fa2712ba18e12b01738e8ff3af2b26fd pjsip/include/pjsua2 pjsip/src/pjsua2",
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -292,6 +377,17 @@ public sealed class Phase2CBaselineIntegrationTests
         int LifecycleUnparsed,
         int LifecycleNotApplicable,
         int LifecycleRuntimeNotValidated,
+        int LifecycleSourceFilesConsidered,
+        int LifecycleManagedSourceFilesConsidered,
+        int LifecycleNativeSourceFilesConsidered,
+        int LifecycleNativeHeaderFilesConsidered,
+        int LifecycleAuditCandidatesDiscovered,
+        int LifecycleAuditCandidatesMatched,
+        int LifecycleAuditCandidatesUnparsed,
+        int LifecyclePjprojectHeadersConsidered,
+        int LifecyclePjprojectImplementationsConsidered,
+        int LifecycleRepositorySourceFilesConsidered,
+        int LifecycleRepositorySourceFilesMissing,
         int LifecycleFactCount,
         int EstablishedRelations,
         int PartialRelations,

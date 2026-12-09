@@ -89,7 +89,10 @@ Phase 2C evidence currently available:
 Status: `[~]` in progress. The shared model and conservative static extraction now record lifecycle facts from the inspected managed and generated native sources, including package/source provenance, source lines, ownership classification, operation, last proven edge, missing evidence, and separate runtime status. Both supported baselines have measured integration evidence and both mandatory quality gate targets pass; the broader acceptance items remain open. Static extraction does not establish runtime safety or complete semantic coverage.
 
 - [~] Model observable creation, ownership assignments/transfers, native handles, `HandleRef`, `swigCMemOwn`, `Dispose`, finalizers and managed-to-P/Invoke `delete_*` edges; preserve missing downstream evidence.
-- [~] Model callback registration/unregistration call sites, delegate fields, director evidence and callback-related lifetime dependencies where the source pattern is demonstrable.
+- [x] Record managed boundary parameter/return positions and literal generated-wrapper ownership flags without inferring native pointer ownership from pass-through calls.
+- [~] Model callback registration/unregistration call sites, delegate fields, director evidence, and missing disposal cleanup; native callback quiescence and late-callback behavior remain unresolved.
+- [~] Independently audit lifecycle-indicator candidates across acquired package source files and reconcile matched versus unparsed outcomes; the lexical audit is not a semantic completeness proof.
+- [~] Record source-located lifecycle/thread operations from the relevant pinned pjproject implementation files while retaining unresolved callback, parent/child, and thread-affinity semantics.
 - [ ] Establish complete parent/child ownership and destruction ordering per applicable type; identify thread-affinity/lifetime semantics only when supported by source/artifact evidence.
 - [x] Represent runtime-only semantics separately from static evidence; extracted lifecycle facts remain `NotValidated` for runtime until an actual runtime validation path exists.
 

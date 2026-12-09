@@ -64,6 +64,50 @@ public sealed class Phase2KnowledgeModelTests
     }
 
     [Fact]
+    public async Task LifecycleValuePosition_PersistsWithoutChangingTheLegacyConstructorContract()
+    {
+        var fixture = CreateExtraction();
+        var identity = fixture.Acquisition.Manifest.Identity;
+        var source = new KnowledgeNodeReference(KnowledgeNodeKind.ManagedSymbol, "managed:Account::create");
+        var positioned = new LifecycleFact(
+            LifecycleValuePosition.Parameter,
+            identity,
+            source,
+            LifecycleFactKind.Ownership,
+            KnowledgeFactStatus.Partial,
+            "config",
+            0,
+            "The parameter is passed through getCPtr.",
+            fixture.LifecycleFacts.Single().Provenance,
+            KnowledgeConfidence.Strong,
+            operation: "Account.create parameter config",
+            missingEvidence: "Native retention is unknown.");
+        var extraction = new PackageExtractionResult(
+            fixture.Acquisition,
+            fixture.Symbols,
+            fixture.Documentation,
+            fixture.Associations,
+            fixture.UnassociatedDocumentation,
+            fixture.Relationships,
+            [positioned]);
+        var indexed = await new KnowledgeIndexer().IndexAsync(extraction, TestContext.Current.CancellationToken);
+        var path = Path.Combine(Path.GetTempPath(), $"phase2-position-{Guid.NewGuid():N}.json");
+        try
+        {
+            await new JsonKnowledgeStore().SaveAsync(path, indexed, TestContext.Current.CancellationToken);
+            var loaded = await new JsonKnowledgeStore().LoadAsync(path, TestContext.Current.CancellationToken);
+            var lifecycle = Assert.Single(loaded.LifecycleFacts);
+            Assert.Equal(LifecycleValuePosition.Parameter, lifecycle.ValuePosition);
+            Assert.Equal("config", lifecycle.ValueName);
+            Assert.Equal(0, lifecycle.ValueIndex);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public async Task Indexer_RejectsConflictingEquivalentMappingsAndForeignFacts()
     {
         var extraction = CreateExtraction();
@@ -152,6 +196,8 @@ public sealed class Phase2KnowledgeModelTests
         Assert.Throws<InvalidDataException>(() => new JsonKnowledgeStore.LifecycleFactDto { Kind = "bad", Status = "Unknown", Subject = new JsonKnowledgeStore.NodeDto { Kind = "ManagedSymbol", Resolution = "Identified", Identifier = "x" } }.ToModel(CreateExtraction().Acquisition.Manifest.Identity));
         Assert.Throws<InvalidDataException>(() => new JsonKnowledgeStore.LifecycleFactDto { Kind = "Ownership", Status = "bad", Subject = new JsonKnowledgeStore.NodeDto { Kind = "ManagedSymbol", Resolution = "Identified", Identifier = "x" } }.ToModel(CreateExtraction().Acquisition.Manifest.Identity));
         Assert.Throws<InvalidDataException>(() => new JsonKnowledgeStore.LifecycleFactDto { Kind = "Ownership", Status = "Unknown", Ownership = "bad", Subject = new JsonKnowledgeStore.NodeDto { Kind = "ManagedSymbol", Resolution = "Identified", Identifier = "x" } }.ToModel(CreateExtraction().Acquisition.Manifest.Identity));
+        Assert.Throws<InvalidDataException>(() => new JsonKnowledgeStore.LifecycleFactDto { Kind = "Ownership", Status = "Unknown", ValuePosition = "bad", Subject = new JsonKnowledgeStore.NodeDto { Kind = "ManagedSymbol", Resolution = "Identified", Identifier = "x" } }.ToModel(CreateExtraction().Acquisition.Manifest.Identity));
+        Assert.Throws<InvalidDataException>(() => new JsonKnowledgeStore.LifecycleFactDto { Kind = "Ownership", Status = "Unknown", ValueName = "config", Subject = new JsonKnowledgeStore.NodeDto { Kind = "ManagedSymbol", Resolution = "Identified", Identifier = "x" } }.ToModel(CreateExtraction().Acquisition.Manifest.Identity));
         Assert.Throws<InvalidDataException>(() => new JsonKnowledgeStore.PlatformEvidenceDto { Platform = "bad", ManagedAssembly = "Present", NativeArtifact = "Unknown", Confidence = "Strong", Subject = new JsonKnowledgeStore.NodeDto { Kind = "ManagedSymbol", Resolution = "Identified", Identifier = "x" } }.ToModel(CreateExtraction().Acquisition.Manifest.Identity));
 
         var identity = CreateExtraction().Acquisition.Manifest.Identity;

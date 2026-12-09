@@ -56,6 +56,17 @@ public sealed record SourceInspectionCoverage
     public int LifecycleUnparsed { get; init; }
     public int LifecycleNotApplicable { get; init; }
     public int LifecycleRuntimeNotValidated { get; init; }
+    public int LifecycleSourceFilesConsidered { get; init; }
+    public int LifecycleManagedSourceFilesConsidered { get; init; }
+    public int LifecycleNativeSourceFilesConsidered { get; init; }
+    public int LifecycleNativeHeaderFilesConsidered { get; init; }
+    public int LifecycleAuditCandidatesDiscovered { get; init; }
+    public int LifecycleAuditCandidatesMatched { get; init; }
+    public int LifecycleAuditCandidatesUnparsed { get; init; }
+    public int LifecyclePjprojectHeadersConsidered { get; init; }
+    public int LifecyclePjprojectImplementationsConsidered { get; init; }
+    public int LifecycleRepositorySourceFilesConsidered { get; init; }
+    public int LifecycleRepositorySourceFilesMissing { get; init; }
 
     public SourceInspectionCoverage Add(SourceInspectionCoverage other)
     {
@@ -114,7 +125,18 @@ public sealed record SourceInspectionCoverage
             LifecycleUnknown = LifecycleUnknown + other.LifecycleUnknown,
             LifecycleUnparsed = LifecycleUnparsed + other.LifecycleUnparsed,
             LifecycleNotApplicable = LifecycleNotApplicable + other.LifecycleNotApplicable,
-            LifecycleRuntimeNotValidated = LifecycleRuntimeNotValidated + other.LifecycleRuntimeNotValidated
+            LifecycleRuntimeNotValidated = LifecycleRuntimeNotValidated + other.LifecycleRuntimeNotValidated,
+            LifecycleSourceFilesConsidered = LifecycleSourceFilesConsidered + other.LifecycleSourceFilesConsidered,
+            LifecycleManagedSourceFilesConsidered = LifecycleManagedSourceFilesConsidered + other.LifecycleManagedSourceFilesConsidered,
+            LifecycleNativeSourceFilesConsidered = LifecycleNativeSourceFilesConsidered + other.LifecycleNativeSourceFilesConsidered,
+            LifecycleNativeHeaderFilesConsidered = LifecycleNativeHeaderFilesConsidered + other.LifecycleNativeHeaderFilesConsidered,
+            LifecycleAuditCandidatesDiscovered = LifecycleAuditCandidatesDiscovered + other.LifecycleAuditCandidatesDiscovered,
+            LifecycleAuditCandidatesMatched = LifecycleAuditCandidatesMatched + other.LifecycleAuditCandidatesMatched,
+            LifecycleAuditCandidatesUnparsed = LifecycleAuditCandidatesUnparsed + other.LifecycleAuditCandidatesUnparsed,
+            LifecyclePjprojectHeadersConsidered = LifecyclePjprojectHeadersConsidered + other.LifecyclePjprojectHeadersConsidered,
+            LifecyclePjprojectImplementationsConsidered = LifecyclePjprojectImplementationsConsidered + other.LifecyclePjprojectImplementationsConsidered,
+            LifecycleRepositorySourceFilesConsidered = LifecycleRepositorySourceFilesConsidered + other.LifecycleRepositorySourceFilesConsidered,
+            LifecycleRepositorySourceFilesMissing = LifecycleRepositorySourceFilesMissing + other.LifecycleRepositorySourceFilesMissing
         };
     }
 }
