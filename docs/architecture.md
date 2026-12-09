@@ -11,7 +11,8 @@ libpjsua2maui.mcp.slnx
   ├─ src/libpjsua2maui.mcp          Shared MCP/domain implementation
   ├─ src/libpjsua2maui.mcp.stdio    Local dotnet-tool / stdio host
   ├─ src/libpjsua2maui.mcp.http     HTTP MCP host / container entrypoint
-  └─ tests/libpjsua2maui.mcp.tests  Tests for Core + stdio + HTTP
+  ├─ tests/libpjsua2maui.mcp.unittests       Core/unit and focused host tests
+  └─ tests/libpjsua2maui.mcp.integrationtests  Production-flow and transport integration tests
 ```
 
 The shared project owns package acquisition, metadata extraction, indexing, symbol models, query services, MCP tool/resource definitions, provenance, and validation rules. Hosts own only startup, configuration, dependency composition, and transport-specific protocol integration.
@@ -26,10 +27,10 @@ Do not create separate tool implementations for stdio and HTTP. If transport lib
 
 ## Test project boundary
 
-There is one test project, `tests/libpjsua2maui.mcp.tests`, covering all three production projects. Tests are intentionally organized by production boundary:
+The solution has separate unit-test and integration-test projects: `tests/libpjsua2maui.mcp.unittests` and `tests/libpjsua2maui.mcp.integrationtests`. Tests are organized by production boundary within the applicable test project:
 
 ```text
-tests/libpjsua2maui.mcp.tests/
+tests/libpjsua2maui.mcp.unittests/ and tests/libpjsua2maui.mcp.integrationtests/
 ├─ MCP/
 │  ├─ TestSupport/
 │  │  ├─ Fixtures/
@@ -89,9 +90,9 @@ Native execution is outside the initial scope. The MCP should explain and map th
 
 ## Phase 2C native evidence
 
-The source inspector correlates exact P/Invoke entry points with platform-local generated wrappers and subsequent pjproject declarations/implementations. C++ overload families remain identity-preserving; each call must resolve a signature by available parameter evidence, and unresolved or ambiguous overload calls must not be promoted to `Established`.
+The source inspector correlates P/Invoke entry points with platform-local generated wrappers and subsequent pjproject declarations/implementations. For pjproject overload families, association by type and member name is sufficient when supported by the wrapper invocation; signatures are preserved when available, but exact overload selection is not required. Sibling overloads must not create artificial ambiguity.
 
-Native binary inspection is metadata-first: platform, RID and architecture are derived from the package-relative artifact path. Native symbol tooling is optional and does not participate in architecture classification. An absent architecture is not evidence of an inspection failure; it may mean that the package did not publish a RID/path from which the architecture can be identified safely.
+Native architecture classification is derived from the package-relative artifact path and RID (for example, `runtimes/<rid>/native/...`). It does not require loading binaries, inspecting ELF/Mach-O/PE headers, or invoking `nm`, `llvm-nm`, `dumpbin`, or `llvm-readobj`. An architecture absent from a package inventory is a distribution fact when the package contents establish that absence; it is distinct from an artifact whose architecture cannot be identified.
 
 ## Version and platform isolation
 
