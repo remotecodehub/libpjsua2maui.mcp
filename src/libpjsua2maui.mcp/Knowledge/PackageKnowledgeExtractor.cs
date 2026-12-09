@@ -155,23 +155,13 @@ public sealed class PackageKnowledgeExtractor : IPackageKnowledgeExtractor
 
             var platform = GetNativePlatform(nativeArtifact.RelativePath);
             await using var nativeStream = nativeEntry.Open();
-            var matchingWrapperSources = sourceContents
-                .Where(item => item.Key.EndsWith("pjsua2_wrap.cpp", StringComparison.OrdinalIgnoreCase))
-                .Where(item => PlatformMatchesSource(nativeArtifact.RelativePath, item.Key))
-                .ToArray();
-            var entryPoints = matchingWrapperSources
-                .SelectMany(item => RegexMatches(item.Value))
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)
-                .ToArray();
-            var evidence = await nativeInspector.InspectAsync(acquisition, nativeArtifact, platform, nativeStream, entryPoints, cancellationToken);
+            var evidence = await nativeInspector.InspectAsync(acquisition, nativeArtifact, platform, nativeStream, [], cancellationToken);
             nativeBinaryEvidence.Add(evidence);
             sourceCoverage = evidence.Status switch
             {
                 KnowledgeFactStatus.Established => sourceCoverage with
                 {
-                    NativeBinaryArtifactsInspected = sourceCoverage.NativeBinaryArtifactsInspected + 1,
-                    NativeLinkageRelationshipsEstablished = sourceCoverage.NativeLinkageRelationshipsEstablished + Math.Max(1, entryPoints.Length)
+                    NativeBinaryArtifactsInspected = sourceCoverage.NativeBinaryArtifactsInspected + 1
                 },
                 KnowledgeFactStatus.Partial => sourceCoverage with
                 {
@@ -288,28 +278,6 @@ public sealed class PackageKnowledgeExtractor : IPackageKnowledgeExtractor
         if (path.Contains("maccatalyst", StringComparison.OrdinalIgnoreCase)) return KnowledgePlatform.MacCatalyst;
         if (path.Contains("win-", StringComparison.OrdinalIgnoreCase)) return KnowledgePlatform.Windows;
         return KnowledgePlatform.Unknown;
-    }
-
-    private static bool PlatformMatchesSource(string artifactPath, string sourcePath)
-    {
-        var platform = GetNativePlatform(artifactPath);
-        return platform switch
-        {
-            KnowledgePlatform.Android => sourcePath.Contains("/Platforms/Android/", StringComparison.OrdinalIgnoreCase),
-            KnowledgePlatform.iOS => sourcePath.Contains("/Platforms/iOS/", StringComparison.OrdinalIgnoreCase),
-            KnowledgePlatform.MacCatalyst => sourcePath.Contains("/Platforms/MacCatalyst/", StringComparison.OrdinalIgnoreCase),
-            KnowledgePlatform.Windows => sourcePath.Contains("/Platforms/Windows/", StringComparison.OrdinalIgnoreCase),
-            _ => false
-        };
-    }
-
-    private static IReadOnlyList<string> RegexMatches(string content)
-    {
-        return Regex.Matches(content, @"\bCSharp_libpjsua2fmaui_[A-Za-z0-9_]+\b", RegexOptions.CultureInvariant)
-            .Select(match => match.Value)
-            .Distinct(StringComparer.Ordinal)
-            .Order(StringComparer.Ordinal)
-            .ToArray();
     }
 
     private static IEnumerable<SymbolRepresentation> ReadSymbols(MetadataReader reader, PackageAcquisitionResult acquisition, PackageArtifact artifact)

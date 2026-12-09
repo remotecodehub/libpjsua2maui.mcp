@@ -91,7 +91,7 @@ Native execution is outside the initial scope. The MCP should explain and map th
 
 The source inspector correlates exact P/Invoke entry points with platform-local generated wrappers and subsequent pjproject declarations/implementations. C++ overload families remain identity-preserving; each call must resolve a signature by available parameter evidence, and unresolved or ambiguous overload calls must not be promoted to `Established`.
 
-Native binary inspection preserves individual requested symbols and distinguishes found, missing, undefined, defined, local, exported when supported, and empty requested sets. Empty sets remain insufficient evidence. Native entry points are correlated only to wrappers and binaries of the matching platform, RID, TFM and architecture where those identifiers are available. A missing native inspection tool or package artifact remains an explicit evidence gap.
+Native binary inspection is metadata-first: platform, RID and architecture are derived from the package-relative artifact path. Native symbol tooling is optional and does not participate in architecture classification. An absent architecture is not evidence of an inspection failure; it may mean that the package did not publish a RID/path from which the architecture can be identified safely.
 
 ## Version and platform isolation
 

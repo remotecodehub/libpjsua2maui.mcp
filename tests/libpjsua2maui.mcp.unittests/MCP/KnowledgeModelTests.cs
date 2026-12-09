@@ -18,6 +18,14 @@ public sealed class KnowledgeModelTests
         Assert.True(PackageVersion.Parse("2.17.0.11-beta.1").CompareTo(later) > 0);
     }
 
+    [Fact]
+    public void PackageVersion_PreservesPublishedThreePartReleaseText()
+    {
+        Assert.Equal("2.18.0", PackageVersion.Parse("2.18.0").Value);
+        Assert.Equal("2.18.0.0", PackageVersion.Parse("2.18.0.0").Value);
+        Assert.False(PackageVersion.Parse("2.18.0").Equals(PackageVersion.Parse("2.18.0.0")));
+    }
+
     [Theory]
     [InlineData("2.17.0.3")]
     [InlineData("2.16.99.99")]

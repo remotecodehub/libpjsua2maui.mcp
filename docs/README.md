@@ -12,6 +12,7 @@ This directory is the project-level guidance for architecture, implementation, M
 - `testing.md` — test project organization and validation strategy for the shared core and both transports.
 - `release.md` — NuGet/dotnet-tool and Docker/GHCR release expectations.
 - `roadmap.md` — ordered implementation phases and completion criteria.
+- `phase2c-native-mapping-baseline-report.md` — reproducible baseline evidence report for packages `2.17.0.5` and `2.18.0`.
 
 Agent skills live under `.github/skills/`. In particular, `nupkg-nuget-mcp` documents how to inspect the exact published `libpjsua2maui` package version through `NugetMcpServer`.
 

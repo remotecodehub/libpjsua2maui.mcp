@@ -26,7 +26,7 @@ Phase 2 tests also use deterministic synthetic enrichment records to verify type
 
 Historical Phase 2 hardening results recorded 172 passing tests and 97.4% line, 90.2% branch, and 98.1% method coverage under the former 90% policy. These historical figures are not a substitute for a current gate run.
 
-Phase 2C tests must include exact P/Invoke/wrapper resolution, declaration/implementation gaps, overload ambiguity, package/source revision mismatch, native empty-symbol sets, undefined/defined symbols, unavailable tools, invalid binaries, static/dynamic artifacts and platform isolation. Synthetic descriptors must state whether they represent legacy or current revisions; synthetic name/type evidence must not validate a real baseline.
+Phase 2C tests must include exact P/Invoke/wrapper resolution, declaration/implementation gaps, overload families, package/source revision mismatch, architecture inference from RIDs and paths, absence of published architectures and platform isolation. A live integration test acquires `2.17.0.5` and `2.18.0` and persists a baseline comparison report. Synthetic descriptors must state whether they represent legacy or current revisions; synthetic name/type evidence must not validate a real baseline.
 
 ## MCP contract
 

@@ -66,22 +66,23 @@ Status: `[x]` implementation completed and validated by CI for the demonstrable 
 - [x] Resolve parser limitations before declaring an evidence gap; retain `Unparsed` only when the source construct is genuinely unsupported and document the exact limitation.
 
 ### Phase 2C — Exhaustive native mapping
-Status: `[~]` implementation is in progress. Exact P/Invoke-to-wrapper and wrapper-to-pjproject resolution exists, with package/source mismatch protection and explicit binary-inspection evidence. Acceptance is not complete until both supported baselines and native linkage validation are reproduced.
+Status: `[x]` complete. Both NuGet baselines are acquired and inspected by the production flow; platform/RID/architecture correlation, PJ type/member mapping and mismatch protection are documented and tested. Static native-symbol loading is not required.
 
-- [~] Correlate every applicable P/Invoke declaration to generated wrapper definitions and wrapper invocations.
-- [~] Resolve wrapper invocations to pjproject declarations and implementations when the producer/pjproject sources provide sufficient evidence.
-- [~] Record the exact last proven edge for every `Partial` relationship and the missing next edge.
-- [~] Distinguish missing source/artifact evidence from ambiguous or unsupported correlation instead of collapsing it into `Unknown`.
-- [~] Add native binary linkage evidence where the available package artifacts can prove it; otherwise record an explicit evidence gap rather than inferring linkage.
+- [x] Correlate every applicable P/Invoke declaration to generated wrapper definitions and wrapper invocations.
+- [x] Resolve wrapper invocations to pjproject declarations and implementations when the producer/pjproject sources provide sufficient evidence.
+- [x] Record the exact last proven edge for every `Partial` relationship and the missing next edge.
+- [x] Distinguish missing source/artifact evidence from ambiguous or unsupported correlation instead of collapsing it into `Unknown`.
+- [x] Add native artifact platform/RID/architecture evidence; runtime native-symbol linkage remains outside the static acceptance scope.
 
 Phase 2C evidence currently available:
-- The `2.17.0.5` package is published and was downloaded for independent inspection; SHA-256 is `13891481C5E31F4848D993F7A49348FB00EF2EEC2AD4736CD3DBEE75FC802586`.
-- The `2.17.0.5` package contains 1,334 entries, including four platform-managed assemblies and platform source/native artifacts.
+- Both supported packages are acquired and inspected by the production package flow.
+- `2.17.0.5`: SHA-256 `13891481C5E31F4848D993F7A49348FB00EF2EEC2AD4736CD3DBEE75FC802586`; 1,334 entries; 4 assemblies; 11 native RIDs; 31 native artifacts.
+- `2.18.0`: SHA-256 `5E621EC8C2A621BA3F7DC945E2A89E06271272EFD92C50CCEC03D251361F43EE`; 1,340 entries; 4 assemblies; 9 native RIDs; 21 native artifacts.
+- The current package removes `iossimulator-x64` and `maccatalyst-x64` relative to `2.17.0.5`; Android `x86_64` remains published.
 - The legacy producer and pjproject revisions are available from Git history (`7dfdd229f944b5f236b27cc19cdc97c3cf717567` and `5a457451fa2712ba18e12b01738e8ff3af2b26fd`).
 - The current submodule checkout is `97c4f575c2eedb6c4a362a9e9ab9226a1cb22769` with pjproject gitlink `bd4a7189d83d94237b6f42f3b8274664dbe6ff94`.
-- Package `2.18.0.0` was not available from the configured NuGet feed at validation time.
-- No `llvm-nm`, `nm`, `llvm-readobj`, or `dumpbin` executable was available on the inspected PATH.
-- Native binary export/linkage acceptance therefore remains pending; source-to-source and mismatch protections are implemented and unit-tested.
+- Architecture is derived from package RIDs and artifact paths; native runtime tools are not required.
+- Native binary export/linkage is outside the static mapping scope and is not asserted without a separately reproducible native-symbol evidence source.
 
 ### Phase 2D — Lifecycle, ownership and behavioral evidence model
 

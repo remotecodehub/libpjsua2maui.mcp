@@ -27,9 +27,8 @@ public sealed record PackageVersion : IComparable<PackageVersion>
         {
             _releaseIdentifiers = [];
         }
-
         _numericParts = numericParts.Concat(Enumerable.Repeat(0, 4 - numericParts.Count)).ToArray();
-        Value = prerelease is null ? string.Join('.', _numericParts) : $"{string.Join('.', _numericParts)}-{prerelease}";
+        Value = prerelease is null ? release : $"{release}-{prerelease}";
 
         if (!skipMinimumValidation && CompareTo(MinimumSupported) < 0)
         {
@@ -117,7 +116,7 @@ public sealed record PackageVersion : IComparable<PackageVersion>
 
     public bool Equals(PackageVersion? other)
     {
-        return other is not null && CompareTo(other) == 0;
+        return other is not null && string.Equals(Value, other.Value, StringComparison.OrdinalIgnoreCase);
     }
 
     public override int GetHashCode()

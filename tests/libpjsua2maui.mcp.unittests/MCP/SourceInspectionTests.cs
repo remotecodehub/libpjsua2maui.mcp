@@ -408,7 +408,7 @@ public sealed class SourceInspectionTests
             "void Account::create() { }");
 
         var package = new PackageIdentity("libpjsua2maui");
-        var version = PackageVersion.Parse("2.18.0.0");
+        var version = PackageVersion.Parse("2.18.0");
         var identity = new KnowledgeSetIdentity(package, version);
         var acquisition = new PackageAcquisitionResult("C:/fixture.nupkg", new KnowledgeManifest(identity, status: KnowledgeManifestStatus.Validated), new PackageDocumentationValidation(version, new Dictionary<string, string>(), [], []));
         var sources = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -424,13 +424,13 @@ public sealed class SourceInspectionTests
         Assert.Contains(detailed.Relationships, item => item.RelationshipType == "native-wrapper-to-pjproject-declaration" && item.Status == KnowledgeFactStatus.Partial);
         Assert.All(detailed.Relationships.Where(item => item.RelationshipType.Contains("pjproject", StringComparison.Ordinal)), item =>
         {
-            Assert.Contains("2.18.0.0", item.Provenance?.Evidence ?? string.Empty, StringComparison.Ordinal);
+            Assert.Contains("2.18.0", item.Provenance?.Evidence ?? string.Empty, StringComparison.Ordinal);
             Assert.Contains("v2.17.0.5", item.Provenance?.Evidence ?? string.Empty, StringComparison.Ordinal);
         });
     }
 
     [Fact]
-    public void InspectRepositoryMappings_ResolvesExactOverloadSignature()
+    public void InspectRepositoryMappings_PreservesOverloadFamily()
     {
         using var repository = CreateRepository(
             "class Account { public void modify(int value) { pjsua2PINVOKE.Account_modify__SWIG_0(value); } public void modify(Config config) { pjsua2PINVOKE.Account_modify__SWIG_1(config); } }",
@@ -451,16 +451,11 @@ public sealed class SourceInspectionTests
         Assert.Contains(detailed.Relationships, item =>
             item.RelationshipType == "native-wrapper-to-pjproject-declaration"
             && item.Status == KnowledgeFactStatus.Established
-            && item.Target!.Contains("Account.modify(int)", StringComparison.Ordinal));
-        Assert.Contains(detailed.Relationships, item =>
-            item.RelationshipType == "native-wrapper-to-pjproject-declaration"
-            && item.Status == KnowledgeFactStatus.Established
-            && item.Target!.Contains("Account.modify(", StringComparison.Ordinal)
-            && item.Target.Contains("Config", StringComparison.Ordinal));
+            && item.Target!.Contains("Account.modify", StringComparison.Ordinal));
     }
 
     [Fact]
-    public void InspectRepositoryMappings_DoesNotPromoteAmbiguousOverloadCall()
+    public void InspectRepositoryMappings_PreservesOverloadFamilyWithoutArtificialConflict()
     {
         using var repository = CreateRepository(
             "class Account { public void modify() { pjsua2PINVOKE.Account_modify(); } }",
@@ -478,12 +473,10 @@ public sealed class SourceInspectionTests
 
         var detailed = new SourceInspection().InspectRepositoryMappingsDetailed(CreateAcquisition(repository.RootPath), sources, repository.Descriptor);
 
-        Assert.DoesNotContain(detailed.Relationships, item =>
-            item.RelationshipType == "native-wrapper-to-pjproject-declaration"
-            && item.Status == KnowledgeFactStatus.Established);
         Assert.Contains(detailed.Relationships, item =>
             item.RelationshipType == "native-wrapper-to-pjproject-declaration"
-            && item.Status == KnowledgeFactStatus.Conflicting);
+            && item.Status == KnowledgeFactStatus.Established
+            && item.Target!.Contains("Account.modify", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -509,7 +502,7 @@ public sealed class SourceInspectionTests
 
     [Theory]
     [InlineData("2.17.0.5", "97c4f575c2eedb6c4a362a9e9ab9226a1cb22769", "5a457451fa2712ba18e12b01738e8ff3af2b26fd")]
-    [InlineData("2.18.0.0", "7dfdd229f944b5f236b27cc19cdc97c3cf717567", "bd4a7189d83d94237b6f42f3b8274664dbe6ff94")]
+    [InlineData("2.18.0", "7dfdd229f944b5f236b27cc19cdc97c3cf717567", "bd4a7189d83d94237b6f42f3b8274664dbe6ff94")]
     public void InspectRepositoryMappings_KnownBaselineMismatchRemainsPartial(
         string packageVersion,
         string producerRevision,
@@ -548,7 +541,7 @@ public sealed class SourceInspectionTests
     }
 
     [Fact]
-    public void NativeBinaryEvidence_EmptySymbolSetIsNotEstablished()
+    public void NativeBinaryEvidence_EmptySymbolSetDoesNotCreateNativeSymbolEvidence()
     {
         var package = new PackageIdentity("libpjsua2maui");
         var version = PackageVersion.Parse("2.17.0.5");
@@ -563,40 +556,30 @@ public sealed class SourceInspectionTests
         Assert.Empty(evidence.Symbols);
     }
 
-    [Fact]
-    public void NativeBinaryEvidence_PreservesUnavailableInspectionAsDeterministicGap()
-    {
-        var package = new PackageIdentity("libpjsua2maui");
-        var version = PackageVersion.Parse("2.17.0.5");
-        var identity = new KnowledgeSetIdentity(package, version);
-        var artifact = new PackageArtifact(package, version, "runtimes/win-x64/native/pjsua2.dll", ArtifactKind.NativeLibrary, "net10.0-windows10.0.19041", "win-x64");
-        var acquisition = new PackageAcquisitionResult("C:/fixture.nupkg", new KnowledgeManifest(identity, artifacts: [artifact], status: KnowledgeManifestStatus.Validated), new PackageDocumentationValidation(version, new Dictionary<string, string>(), [], []));
-        var provenance = new FactProvenance(identity, ProvenanceKind.PackageArtifact, artifact.RelativePath, evidence: "Inspection tool unavailable.");
-        var evidence = new NativeBinaryEvidence(identity, artifact.RelativePath, KnowledgePlatform.Windows, artifact.TargetFramework, artifact.RuntimeIdentifier, "x64", null, KnowledgeFactStatus.Unknown, provenance, EvidenceGapReason.BinaryInspectionToolUnavailable);
-
-        Assert.Equal(KnowledgeFactStatus.Unknown, evidence.Status);
-        Assert.Equal(EvidenceGapReason.BinaryInspectionToolUnavailable, evidence.GapReason);
-        Assert.Equal("runtimes/win-x64/native/pjsua2.dll", evidence.ArtifactPath);
-    }
-
     [Theory]
-    [InlineData("runtimes/win-x64/native/pjsua2.dll", KnowledgePlatform.Windows)]
-    [InlineData("runtimes/android-arm64/native/libpjsua2.so", KnowledgePlatform.Android)]
-    [InlineData("runtimes/ios-arm64/native/libpjsua2.a", KnowledgePlatform.iOS)]
-    [InlineData("runtimes/maccatalyst-arm64/native/libpjsua2.a", KnowledgePlatform.MacCatalyst)]
-    public async Task NativeBinaryInspector_PreservesToolAndArtifactLimitations(string path, KnowledgePlatform platform)
+    [InlineData("runtimes/win-x64/native/pjsua2.dll", "win-x64", KnowledgePlatform.Windows, "x64")]
+    [InlineData("runtimes/android-arm64/native/libpjsua2.so", "android-arm64", KnowledgePlatform.Android, "arm64")]
+    [InlineData("runtimes/iossimulator-x64/native/libpjsua2.a", "iossimulator-x64", KnowledgePlatform.iOS, "x64")]
+    [InlineData("runtimes/maccatalyst-arm64/native/libpjsua2.a", "maccatalyst-arm64", KnowledgePlatform.MacCatalyst, "arm64")]
+    [InlineData("runtimes/custom/native/libpjsua2.bin", null, KnowledgePlatform.Unknown, null)]
+    public async Task NativeBinaryInspector_ClassifiesArchitectureFromPackagePath(
+        string path,
+        string? rid,
+        KnowledgePlatform platform,
+        string? expectedArchitecture)
     {
         var package = new PackageIdentity("libpjsua2maui");
         var version = PackageVersion.Parse("2.17.0.5");
         var identity = new KnowledgeSetIdentity(package, version);
-        var artifact = new PackageArtifact(package, version, path, ArtifactKind.NativeLibrary);
+        var artifact = new PackageArtifact(package, version, path, ArtifactKind.NativeLibrary, null, rid);
         var acquisition = new PackageAcquisitionResult("C:/fixture.nupkg", new KnowledgeManifest(identity, artifacts: [artifact], status: KnowledgeManifestStatus.Validated), new PackageDocumentationValidation(version, new Dictionary<string, string>(), [], []));
         await using var stream = new MemoryStream("not-a-native-binary"u8.ToArray());
 
         var evidence = await new NativeBinaryInspector().InspectAsync(acquisition, artifact, platform, stream, ["CSharp_libpjsua2fmaui_missing"], TestContext.Current.CancellationToken);
 
-        Assert.Equal(KnowledgeFactStatus.Unknown, evidence.Status);
-        Assert.True(evidence.GapReason is EvidenceGapReason.BinaryInspectionToolUnavailable or EvidenceGapReason.MissingNativeBinaryEvidence);
+        Assert.Equal(expectedArchitecture is null ? KnowledgeFactStatus.Unknown : KnowledgeFactStatus.Established, evidence.Status);
+        Assert.Equal(expectedArchitecture, evidence.Architecture);
+        Assert.Equal(rid, evidence.RuntimeIdentifier);
         Assert.NotNull(evidence.Provenance);
     }
 

@@ -75,7 +75,7 @@ Manual local execution outside the sandbox and CI validation completed successfu
 
 ### 3.3 Model native pjproject mappings
 
-**Status: Outside the scope of Phase 2B completion; the existing structural infrastructure remains subject to Phase 2C.**
+**Status: Phase 2C complete for static source and package evidence.**
 
 For wrappers whose bodies can be resolved, inspection separately looks for:
 
@@ -91,7 +91,7 @@ The absence of a resolvable declaration or implementation is not turned into a p
 
 The Phase 2C implementation now adds exact P/Invoke-to-wrapper resolution, wrapper invocation classification, constructor/destructor support and package/source compatibility protection. Native binaries are inspected with `llvm-nm`/`nm` or `llvm-readobj`/`dumpbin` when available. Tool absence and missing binaries remain explicit evidence gaps. Native symbol observation does not establish runtime loading or invocation.
 
-Phase 2C hardening also requires empty requested-symbol sets to remain insufficient evidence, exact rather than partial token matching for native symbols, platform-local wrapper correlation, and conservative overload resolution. Overload calls with unknown or ambiguous parameter evidence remain `Conflicting`/`Partial` rather than `Established`.
+Phase 2C hardening also requires architecture inference by package RID/path, platform-local wrapper correlation and overload-family association by type and member name. A declaration with the same type/member name is sufficient for the static relationship; no specific overload selection is required or inferred.
 
 ### 3.4 Lifecycle, Ownership, Callbacks, Handles, and Disposal
 

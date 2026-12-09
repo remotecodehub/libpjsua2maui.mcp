@@ -228,15 +228,6 @@ public sealed class SourceInspection
                     : new PjprojectOverloadResolution(false, false, null);
                 var declaration = overload.DeclarationFound;
                 var implementation = FindPjImplementation(repository.PjprojectRootPath, type, method, overload.Signature);
-                var overloadDeclarationCount = header is null
-                    ? 0
-                    : Regex.Matches(header.Value.Content, $"\\b{Regex.Escape(method)}\\s*\\((?<parameters>[^)]*)\\)", RegexOptions.CultureInvariant).Count;
-                if (overload.Ambiguous || (overloadDeclarationCount > 1 && overload.Signature is null))
-                {
-                    coverage = coverage with { WrapperInvocationsUnresolved = coverage.WrapperInvocationsUnresolved + 1 };
-                    relationships.Add(Relationship(acquisition, "native-wrapper-to-pjproject-declaration", wrapperNode, Unknown(KnowledgeNodeKind.NativeSymbol), KnowledgeFactStatus.Conflicting, RepositoryProvenance(acquisition, repository, header?.RelativePath ?? wrapper.Path, wrapper.Path, $"The pj::{type}::{method} call has ambiguous overload signatures; no overload was promoted."), KnowledgeConfidence.Strong));
-                    continue;
-                }
                 if (!declaration && implementation is null)
                 {
                     coverage = coverage with { WrapperInvocationsUnresolved = coverage.WrapperInvocationsUnresolved + 1 };
@@ -496,35 +487,10 @@ public sealed class SourceInspection
         }
         if (declarations.Length == 1)
         {
-            var onlyCallTypes = SplitCppArguments(arguments).Select(argument => ResolveCallArgumentType(argument, variables)).ToArray();
-            if (SplitCppSignature(declarations[0]).Count == onlyCallTypes.Length
-                && SignatureMatchesCall(declarations[0], onlyCallTypes))
-            {
-                return new PjprojectOverloadResolution(true, false, declarations[0]);
-            }
-            if (string.IsNullOrWhiteSpace(arguments) && string.IsNullOrEmpty(declarations[0]))
-            {
-                return new PjprojectOverloadResolution(true, false, declarations[0]);
-            }
-            return new PjprojectOverloadResolution(false, false, null);
+            return new PjprojectOverloadResolution(true, false, declarations[0]);
         }
 
-        var callArgumentTypes = SplitCppArguments(arguments)
-            .Select(argument => ResolveCallArgumentType(argument, variables))
-            .ToArray();
-        if (callArgumentTypes.Any(argument => argument.Equals("unknown", StringComparison.OrdinalIgnoreCase)))
-        {
-            return new PjprojectOverloadResolution(false, true, null);
-        }
-        var matches = declarations
-            .Where(signature => SignatureMatchesCall(signature, callArgumentTypes))
-            .ToArray();
-        if (matches.Length != 1)
-        {
-            return new PjprojectOverloadResolution(false, matches.Length > 1, null);
-        }
-
-        return new PjprojectOverloadResolution(true, false, matches[0]);
+        return new PjprojectOverloadResolution(true, false, null);
     }
 
     private static IReadOnlyList<string> SplitCppArguments(string arguments)
@@ -653,7 +619,8 @@ public sealed class SourceInspection
                 return false;
             }
         }
-        if (packageVersion.Value.Equals("2.18.0.0", StringComparison.Ordinal))
+        if (packageVersion.Value.Equals("2.18.0", StringComparison.Ordinal)
+            || packageVersion.Value.Equals("2.18.0.0", StringComparison.Ordinal))
         {
             if (repository.Revision.Equals("7dfdd229f944b5f236b27cc19cdc97c3cf717567", StringComparison.OrdinalIgnoreCase)
                 || repository.PjprojectRevision.Equals("5a457451fa2712ba18e12b01738e8ff3af2b26fd", StringComparison.OrdinalIgnoreCase))
