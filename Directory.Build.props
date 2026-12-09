@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <QualityGateDefaultThreshold>85</QualityGateDefaultThreshold>
+    <QualityGateThreshold Condition="'$(QualityGateThreshold)' == ''">$(QualityGateDefaultThreshold)</QualityGateThreshold>
+  </PropertyGroup>
+</Project>

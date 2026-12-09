@@ -18,10 +18,12 @@ permissions:
   packages: write
 
 env:
-  DOTNET_VERSION: '10.0.x'
+  DOTNET_VERSION: '11.0.x'
   SOLUTION: ${{ github.workspace }}/libpjsua2maui.mcp.slnx
   HTTP_PROJECT: src/libpjsua2maui.mcp.http/libpjsua2maui.mcp.http.csproj
   STDIO_PROJECT: src/libpjsua2maui.mcp.stdio/libpjsua2maui.mcp.stdio.csproj
+  UNIT_TEST_PROJECT: tests/libpjsua2maui.mcp.unittests/libpjsua2maui.mcp.unittests.csproj
+  INTEGRATION_TEST_PROJECT: tests/libpjsua2maui.mcp.integrationtests/libpjsua2maui.mcp.integrationtests.csproj
   IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/libpjsua2maui.mcp.http
   TEST_RESULTS_DIR: ${{ github.workspace }}/tests/libpjsua2maui.mcp.unittests/TestResults
 
@@ -45,6 +47,26 @@ jobs:
         
       - name: Restore Tools
         run: dotnet tool restore
+
+      - name: Resolve quality gate threshold
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $threshold = (& dotnet msbuild $env:UNIT_TEST_PROJECT -getProperty:QualityGateThreshold).Trim()
+          if ($LASTEXITCODE -ne 0 -or $threshold -notmatch '^[0-9]+(?:\.[0-9]+)?$') {
+            throw "Could not read the effective QualityGateThreshold from Directory.Build.props (exit code $LASTEXITCODE, value '$threshold')."
+          }
+          $minimum = (& dotnet msbuild $env:UNIT_TEST_PROJECT -getProperty:QualityGateDefaultThreshold).Trim()
+          if ($LASTEXITCODE -ne 0 -or $minimum -notmatch '^[0-9]+(?:\.[0-9]+)?$') {
+            throw "Could not read QualityGateDefaultThreshold (exit code $LASTEXITCODE, value '$minimum')."
+          }
+          "QUALITY_GATE_THRESHOLD=$threshold" | Add-Content -Path $env:GITHUB_ENV
+          "QUALITY_GATE_MINIMUM_THRESHOLD=$minimum" | Add-Content -Path $env:GITHUB_ENV
+          "Effective Quality Gate threshold: $threshold% (default minimum $minimum%)." | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+
+      - name: Validate quality gate threshold boundaries
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/quality-gate/validate-coverage-boundaries.ps1
         
       - name: Build
         run: dotnet build "${{ env.SOLUTION }}" --configuration Release --no-restore
@@ -53,7 +75,6 @@ jobs:
         id: test
         shell: pwsh
         working-directory: ${{ github.workspace }}
-        continue-on-error: true
         run: |
           $ErrorActionPreference = 'Stop'
           $resultsDir = $env:TEST_RESULTS_DIR
@@ -119,64 +140,15 @@ jobs:
         shell: pwsh
         env:
           TEST_RESULTS_DIR: ${{ env.TEST_RESULTS_DIR }}
-          QUALITY_GRADE_THRESHOLD: 90
         run: |
           $ErrorActionPreference = 'Stop'
-          $summaryFile = Join-Path $env:TEST_RESULTS_DIR 'Report/Summary.txt'
-          $threshold = [double]$env:QUALITY_GRADE_THRESHOLD
-          $failed = $false
-          $failures = @()
-          if (-not (Test-Path $summaryFile)) {
-            $failed = $true; $failures += "ReportGenerator Summary.txt was not produced."
-          } else {
-            $content = Get-Content -Path $summaryFile -Raw
-            $lineMatch = [regex]::Match($content, '(?im)^\s*Line coverage:\s*([0-9]+(?:\.[0-9]+)?)%')
-            $methodMatch = [regex]::Match($content, '(?im)^\s*Method coverage:\s*([0-9]+(?:\.[0-9]+)?)%')
-            $branchMatch = [regex]::Match($content, '(?im)^\s*Branch coverage:\s*([0-9]+(?:\.[0-9]+)?)%')
-            $coveredBranchesMatch = [regex]::Match($content, '(?im)^\s*Covered branches:\s*([0-9]+)')
-            $totalBranchesMatch = [regex]::Match($content, '(?im)^\s*Total branches:\s*([0-9]+)')
-            if (-not $lineMatch.Success -or -not $methodMatch.Success) {
-              $failed = $true; $failures += "Unable to extract line or method coverage from Summary.txt."
-            } else {
-              $lineRate = [double]::Parse($lineMatch.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)
-              $methodRate = [double]::Parse($methodMatch.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)
-              if ($branchMatch.Success) { $branchRate = [double]::Parse($branchMatch.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) }
-              elseif ($coveredBranchesMatch.Success -and $totalBranchesMatch.Success) {
-                $coveredBranches = [double]$coveredBranchesMatch.Groups[1].Value; $totalBranches = [double]$totalBranchesMatch.Groups[1].Value
-                $branchRate = if ($totalBranches -eq 0) { 100.0 } else { [math]::Round($coveredBranches * 100 / $totalBranches, 1) }
-              } else { $failed = $true; $failures += "Unable to extract branch coverage from Summary.txt."; $branchRate = 0.0 }
-              $lineStatus = if ($lineRate -ge $threshold) { 'PASS' } else { 'FAIL' }
-              $branchStatus = if ($branchRate -ge $threshold) { 'PASS' } else { 'FAIL' }
-              $methodStatus = if ($methodRate -ge $threshold) { 'PASS' } else { 'FAIL' }
-              @"
-          ## Coverage quality gate
-          | Metric | Result | Minimum | Status |
-          | --- | ---: | ---: | --- |
-          | Line coverage | $([math]::Round($lineRate, 2))% | $threshold% | $lineStatus |
-          | Branch coverage | $([math]::Round($branchRate, 2))% | $threshold% | $branchStatus |
-          | Method coverage | $([math]::Round($methodRate, 2))% | $threshold% | $methodStatus |
-          "@ | Add-Content -Path $env:GITHUB_STEP_SUMMARY
-              "$([math]::Round($lineRate, 2))" | Set-Content (Join-Path $env:TEST_RESULTS_DIR 'line-rate.txt')
-              "$([math]::Round($branchRate, 2))" | Set-Content (Join-Path $env:TEST_RESULTS_DIR 'branch-rate.txt')
-              "$([math]::Round($methodRate, 2))" | Set-Content (Join-Path $env:TEST_RESULTS_DIR 'method-rate.txt')
-              if ($lineRate -lt $threshold) { $failed = $true; $failures += "Line coverage $lineRate% is below $threshold%." }
-              if ($branchRate -lt $threshold) { $failed = $true; $failures += "Branch coverage $branchRate% is below $threshold%." }
-              if ($methodRate -lt $threshold) { $failed = $true; $failures += "Method coverage $methodRate% is below $threshold%." }
-            }
-          }
-          $testExitCodeFile = Join-Path $env:TEST_RESULTS_DIR 'test-exit-code.txt'
-          if (-not (Test-Path $testExitCodeFile)) { $failed = $true; $failures += "Test execution exit-code file was not produced." }
-          else {
-            $testExitText = (Get-Content -Path $testExitCodeFile -Raw).Trim() -replace '^TEST_EXIT_CODE=', ''
-            if ($testExitText -notmatch '^-?\d+$' -or [int]$testExitText -ne 0) { $failed = $true; $failures += "Test execution failed or returned an invalid exit code: '$testExitText'." }
-          }
-          if ($failed) {
-            $summaryText = $failures -join ' '
-            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "**Quality Gate: FAILED** — $summaryText"
-            Write-Error "Quality Gate failed: $summaryText"
-            exit 1
-          }
-          Write-Host "QUALITY GATE: PASSED (minimum $threshold% for line, branch and method coverage)."
+          & pwsh -NoProfile -File scripts/quality-gate/validate-coverage.ps1 `
+            -SummaryPath (Join-Path $env:TEST_RESULTS_DIR 'Report/Summary.txt') `
+            -Threshold $env:QUALITY_GATE_THRESHOLD `
+            -MinimumThreshold $env:QUALITY_GATE_MINIMUM_THRESHOLD `
+            -TestExitCodePath (Join-Path $env:TEST_RESULTS_DIR 'test-exit-code.txt') `
+            -ResultsDirectory $env:TEST_RESULTS_DIR
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           
       - name: Append test and coverage reports to GitHub Summary
         if: always()

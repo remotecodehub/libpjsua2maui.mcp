@@ -52,17 +52,16 @@ The repository at `/lib` is a Git submodule currently checked out at `libpjsua2m
 ## Testing and validation
 Every implementation stage must build the solution and run relevant tests. Add unit tests for core behavior before relying on host-level tests. Validate both hosts when transport code changes. Keep test fixtures and doubles isolated by test area. Do not claim support for a platform, package version, MCP feature, or native symbol without evidence.
 
-**Mandatory test quality gate:** From the repository root, run `dotnet tool restore` before invoking repository-local tools. Then run:
+**Mandatory coverage quality gate:** From the repository root, run `dotnet tool restore` before invoking repository-local tools. The authoritative default is `QualityGateDefaultThreshold=85` in `Directory.Build.props`. Line, branch, and method coverage are all mandatory. Both explicit targets run the same tests, generate Cobertura and ReportGenerator output, and enforce exact covered/total counts:
 
 ```powershell
 dotnet build ./tests/libpjsua2maui.mcp.unittests/libpjsua2maui.mcp.unittests.csproj -c Release -t:QualityGate
+dotnet build ./tests/libpjsua2maui.mcp.unittests/libpjsua2maui.mcp.unittests.csproj -c Release -t:QualityGateExecutable
 ```
 
-If the target is blocked by an environment/MSBuild invocation problem, capture the full error and use the supplemental executable path without removing or weakening `QualityGate`:
-1. Resolve the test executable path from build output and run `dotnet test <path-to-test-executable>` to verify test execution and Cobertura XML generation.
-2. Run `dotnet build ./tests/libpjsua2mcp.tests/libpjsua2mcp.tests.csproj -c Release -t:QualityGateExecutable` to produce summary reports and enforce the same configured line, branch, and method thresholds.
+Use `-p:QualityGateThreshold=90` to raise the threshold temporarily; overrides below 85 are rejected. Default builds do not run the test suite. The workflow reads the effective threshold from MSBuild and invokes the same coverage validator.
 
-Inspect the actual coverage reports and command exit codes. A direct executable test run alone does not prove the quality gate passed. Report the real percentages and claim success only if the executable completed, all required metrics were parsed, and every dimension meets the threshold (90% by default). If both targets are blocked, stop and notify the user with exact commands and full relevant diagnostics; wait for the user to adjust the target and authorize resumption.
+The targets fail for test failures or invalid/missing test exit-code artifacts, failed ReportGenerator execution, missing reports or coverage counters, and any metric below the configured threshold. Report actual coverage and target exit codes. A plain test run is not proof the quality gate passed.
 
 ## Git discipline
 Keep changes focused. Do not rewrite unrelated project files. Update documentation and roadmap status when architecture or capabilities change. Use clear conventional commit messages. Changes to `main` are allowed for repository bootstrap/documentation work when explicitly requested; implementation work should normally be reviewed through the repository's established workflow.

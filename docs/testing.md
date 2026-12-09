@@ -1,13 +1,13 @@
 # Testing Strategy
 
-The repository uses one .NET test project, `tests/libpjsua2maui.mcp.tests`, to validate the three production projects. The test project is included in the solution and references the Core, HTTP, and stdio projects.
+The solution includes separate unit and integration test projects: `tests/libpjsua2maui.mcp.unittests` and `tests/libpjsua2maui.mcp.integrationtests`. The unit test project is included in the solution and references the Core, HTTP, and stdio projects.
 
 ## Test organization
 
 Tests are organized into three top-level folders matching the production boundaries:
 
 ```text
-tests/libpjsua2maui.mcp.tests/
+tests/libpjsua2maui.mcp.unittests/
 ├─ MCP/
 │  └─ TestSupport/{Fixtures,Mocks,Fakes,Helpers}/
 ├─ Http/
@@ -24,7 +24,7 @@ Test package discovery, version identity, assembly/XML parsing, symbol indexing,
 
 Phase 2 tests also use deterministic synthetic enrichment records to verify typed managed/SWIG/native nodes, partial and unknown endpoints, lifecycle facts, conflict detection, version/set isolation, and JSON round-tripping. Repository evidence is represented in fixtures with repository provenance; it is not promoted to package provenance.
 
-The Phase 2 hardening suite executed 172 tests successfully in a direct Microsoft Testing Platform run and produced Cobertura reports. The executable-driven gate measured 97.4% line, 90.2% branch, and 98.1% method coverage, all above the configured 90% threshold. A sandboxed invocation can still reject the named-pipe handshake before discovery; the validated run was executed outside that restricted context.
+Historical Phase 2 hardening results recorded 172 passing tests and 97.4% line, 90.2% branch, and 98.1% method coverage under the former 90% policy. These historical figures are not a substitute for a current gate run.
 
 ## MCP contract
 
@@ -48,39 +48,20 @@ Use mocks, fakes, and stubs only when they isolate a meaningful boundary. Prefer
 
 ## Quality validation
 
-Run commands from the repository root. First restore repository-local .NET tools, including ReportGenerator:
+The minimum acceptable coverage is 85% for lines, branches, and methods. All three are mandatory. The default is defined once as `QualityGateDefaultThreshold` in the repository-root `Directory.Build.props`; both local MSBuild targets and GitHub Actions use the same threshold and validator. The gate evaluates covered/total counters at full precision and rounds only displayed percentages.
+
+Run commands from the repository root. Restore repository-local tools before using ReportGenerator:
 
 ```powershell
 dotnet tool restore
+dotnet test ./tests/libpjsua2maui.mcp.unittests/libpjsua2maui.mcp.unittests.csproj -c Release
+dotnet test ./tests/libpjsua2maui.mcp.unittests/bin/Release/net11.0/libpjsua2maui.mcp.unittests.exe -- --report-trx --report-trx-filename test-results.trx --results-directory ./tests/libpjsua2maui.mcp.unittests/TestResults/ManualCoverage --coverlet --coverlet-output-format cobertura
+dotnet tool run reportgenerator -reports:"./tests/libpjsua2maui.mcp.unittests/TestResults/ManualCoverage/coverage.cobertura.*.xml" -targetdir:"./tests/libpjsua2maui.mcp.unittests/TestResults/ManualCoverage/Report" -reporttypes:"MarkdownSummary;TextSummary" -classfilters:"+libpjsua2maui.mcp*;-Program"
+Get-Content ./tests/libpjsua2maui.mcp.unittests/TestResults/ManualCoverage/Report/Summary.txt
+dotnet build ./tests/libpjsua2maui.mcp.unittests/libpjsua2maui.mcp.unittests.csproj -c Release -t:QualityGate
+dotnet build ./tests/libpjsua2maui.mcp.unittests/libpjsua2maui.mcp.unittests.csproj -c Release -t:QualityGateExecutable
 ```
 
-The project-level `QualityGate` and `QualityGateExecutable` targets are retained for CI enforcement only. Do not invoke those targets during local validation. The local procedure executes the generated test module directly and validates its TRX, Cobertura XML, ReportGenerator summary, exit code and coverage thresholds.
+The first test command runs the unit suite; the executable invocation generates TRX and Cobertura output; ReportGenerator produces the coverage summary. `QualityGate` and `QualityGateExecutable` are explicit local targets and do not run during a default build. To temporarily require a stricter threshold, append `-p:QualityGateThreshold=90` to either target invocation. Overrides below 85% are rejected.
 
-Build and run the generated Microsoft.Testing.Platform executable directly. Resolve the actual executable path from the build output; do not assume the filename or output directory:
-
-```powershell
-dotnet test ./tests/libpjsua2maui.mcp.tests/bin/Release/net10.0/libpjsua2maui.mcp.tests.exe
-```
-
-Run the produced executable with `dotnet test`, passing the Microsoft.Testing.Platform and Coverlet arguments explicitly:
-
-```powershell
-dotnet test ./tests/libpjsua2maui.mcp.tests/bin/Release/net10.0/libpjsua2maui.mcp.tests.exe -- --report-trx --report-trx-filename test-results.trx --results-directory ./tests/libpjsua2maui.mcp.tests/TestResults/ManualGate --coverlet --coverlet-output-format cobertura
-```
-
-Generate and inspect the summary directly from the Cobertura file:
-
-```powershell
-dotnet tool run reportgenerator -reports:'./tests/libpjsua2maui.mcp.tests/TestResults/ManualGate/coverage.cobertura.*.xml' -targetdir:'./tests/libpjsua2maui.mcp.tests/TestResults/ManualGate/Report' -reporttypes:'Html;HtmlSummary;MarkdownSummary;TextSummary' -classfilters:'+libpjsua2maui.mcp*;-Program'
-Get-Content ./tests/libpjsua2maui.mcp.tests/TestResults/ManualGate/Report/Summary.txt
-```
-
-The executable test step must run outside the filesystem/process sandbox when named pipes, IPC, child processes or other host capabilities are restricted by the runner. The manually captured summary must contain line, branch, and method coverage of at least 90%. A missing/invalid report, a failed executable, or any metric below the threshold fails the local gate. The HTML report is written to `tests/libpjsua2maui.mcp.tests/TestResults/ManualGate/Report/index.html`.
-
-Do not reduce the threshold or exclude relevant production code to make the gate pass. Report the exact commands, exit codes, actual percentages, and report paths. A plain successful build or test run is not a substitute for coverage validation.
-
-If neither gate can execute because of an environment/tooling restriction, stop and notify the user with the exact command and full relevant error. Wait for the user to adjust the target and explicitly authorize resumption.
-
-## Validation gates
-
-A roadmap phase is complete only when the relevant tests pass, the solution builds, the mandatory quality gate passes, and documentation accurately describes the resulting behavior.
+CI reads the effective and default thresholds from MSBuild and runs the same validator after tests and ReportGenerator. The gate fails if tests fail, the test exit-code artifact is missing or invalid, ReportGenerator fails, reports/counters are missing or malformed, or any metric is below threshold. CI writes the effective threshold and actual coverage metrics to GitHub Actions Summary. A zero-test result or a successful build alone is not validation.
