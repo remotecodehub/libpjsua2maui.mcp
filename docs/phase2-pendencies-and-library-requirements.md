@@ -35,7 +35,7 @@ Version `2.17.0.5` is the minimum supported baseline for source inspection. It p
 - pjproject headers and sources available in the producer's revision;
 - a versioned pjproject revision through the producer's submodule.
 
-The legacy producer revision is `7dfdd229f944b5f236b27cc19cdc97c3cf717567`, with pjproject revision `5a457451fa2712ba18e12b01738e8ff3af2b26fd`. This is an independent historical provenance chain; do not substitute the current `/lib` submodule revision.
+The legacy producer revision is `7dfdd229f944b5f236b27cc19cdc97c3cf717567`, with pjproject revision `5a457451fa2712ba18e12b01738e8ff3af2b26fd`. This is an independent historical provenance chain; do not substitute the current `/lib` submodule revision. Its published managed TFMs are `net10.0-android36.0`, `net10.0-ios26.0`, `net10.0-maccatalyst26.0`, and `net10.0-windows10.0.19041`.
 
 ### 2.3 Current published baseline — `2.18.0`
 
@@ -54,7 +54,7 @@ XML documentation continues to be read per TFM from `/lib/<tfm>/`. Generated XML
 
 ### 3.1 Inspect generated SWIG artifacts
 
-**Status: Implemented and validated for baseline `2.17.0.5`.**
+**Status: Implemented and validated for both supported package baselines (`2.17.0.5` and `2.18.0`).**
 
 The pipeline identifies generated sources, `pjsua2PINVOKE.cs`, `SWIGTYPE_*`, C++ wrappers, headers, and published native assets. Artifact discovery no longer depends exclusively on assembly inspection.
 
@@ -101,7 +101,7 @@ Overload-family association uses the pjproject type and member name. A declarati
 
 ### 3.4 Lifecycle, Ownership, Callbacks, Handles, and Disposal
 
-**Status: Outside the scope of Phase 2B completion; existing structural facts do not complete Phase 2D.**
+**Status: Phase 2D pending; existing structural facts from Phase 2B/2C do not complete lifecycle and ownership modeling.**
 
 The model now associates lifecycle facts with a type or member when the evidence can be scoped. SWIG wrappers provide direct evidence for constructs such as:
 
