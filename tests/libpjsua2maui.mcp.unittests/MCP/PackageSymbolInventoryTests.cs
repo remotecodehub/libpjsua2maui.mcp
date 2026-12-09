@@ -162,6 +162,24 @@ public sealed class PackageSymbolInventoryTests
         Assert.Equal(EvidenceAssociationStatus.Proven, item.Evidence.Single().SourceStatus);
     }
 
+    [Fact]
+    public void InventoryComplete_IsFalse_WhenMetadataEnumerationNotCompleted()
+    {
+        var package = new PackageIdentity("libpjsua2maui");
+        var version = PackageVersion.Parse("2.17.0.5");
+        var symbol = new SymbolRepresentation(package, version, new SymbolIdentity("Example.Type", SymbolKind.Class));
+        var item = new PackageInventoryItem(package, version, "libpjsua2maui", symbol, InspectionStatus.NotInspected, SymbolOrigin.UnknownOrigin, null!, null);
+        var inventory = new PackageSymbolInventory([item], new MetadataEnumerationCoverage
+        {
+            ExpectedManagedAssemblies = 0,
+            InspectedManagedAssemblies = 0,
+            SymbolEnumerationCompleted = false
+        });
+
+        Assert.False(inventory.Completeness.InventoryComplete);
+        Assert.False(inventory.Completeness.DiscoveryDenominatorProven);
+    }
+
     private static TestPackage CreatePackage(string? xml = null)
     {
         var path = Path.Combine(Path.GetTempPath(), $"inventory-{Guid.NewGuid():N}.nupkg");

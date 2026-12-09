@@ -7,7 +7,12 @@ namespace libpjsua2maui.mcp.stdio;
 /// </summary>
 public sealed class StdioHealthCheckService : IMcpHostHealthCheckService
 {
-    internal static string FormatVersion(Version? version)
+    /// <summary>
+    /// Returns the formatted version string for the stdio host.
+    /// </summary>
+    /// <param name="version">The assembly version to format, or null for a default fallback.</param>
+    /// <returns>A formatted version string, or "unknown" if the version is null.</returns>
+    public static string FormatVersion(Version? version)
     {
         return version?.ToString() ?? "unknown";
     }
