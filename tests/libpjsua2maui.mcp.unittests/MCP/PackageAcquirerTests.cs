@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using libpjsua2maui.mcp.Knowledge;
 
@@ -31,6 +32,9 @@ public sealed class PackageAcquirerTests
         Assert.True(File.Exists(result.ArtifactPath));
         Assert.Equal(["net10.0-android", "net10.0-ios"], result.Documentation.DocumentedTfms);
         Assert.Empty(result.Documentation.MissingDocumentationTfms);
+        Assert.Equal(
+            Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(result.ArtifactPath, TestContext.Current.CancellationToken))),
+            result.Manifest.Metadata["packageSha256"]);
         Assert.Equal(1, handler.RequestCount);
     }
 

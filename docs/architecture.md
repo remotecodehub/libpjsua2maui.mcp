@@ -17,7 +17,7 @@ libpjsua2maui.mcp.slnx
 
 The shared project owns package acquisition, metadata extraction, indexing, symbol models, query services, MCP tool/resource definitions, provenance, and validation rules. Hosts own only startup, configuration, dependency composition, and transport-specific protocol integration.
 
-Phase 2 enrichment remains in the shared knowledge pipeline. `KnowledgeRelationship` uses typed node references so managed, generated SWIG/wrapper, native pjproject, native artifact, textual, and unknown nodes are not conflated. `LifecycleFact` records ownership, handles, disposal, callbacks, dependencies, ordering, threading constraints, and use-after-disposal risks as evidence-backed observations. Partial, unknown, and conflicting facts are representable; no mapping is inferred from names alone.
+Phase 2 enrichment remains in the shared knowledge pipeline. `KnowledgeRelationship` uses typed node references so managed, generated SWIG/wrapper, native pjproject, native artifact, textual, and unknown nodes are not conflated. `LifecycleFact` records static evidence about ownership, handles, disposal, callbacks, dependencies, ordering, and threading constraints. Each fact carries package/source provenance and source locations where available; runtime status is separate and remains `NotValidated` until runtime evidence exists. Partial, unknown, and conflicting facts are representable; no mapping or runtime guarantee is inferred from names alone.
 
 ## Hybrid deployment
 

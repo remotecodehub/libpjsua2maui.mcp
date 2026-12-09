@@ -18,9 +18,19 @@ public sealed class SourceInspectionTests
             public class Account : System.IDisposable {
               private System.Runtime.InteropServices.HandleRef swigCPtr;
               protected bool swigCMemOwn;
+              private AccountCallbackDelegate callback;
+              internal Account(System.IntPtr cPtr, bool cMemoryOwn) {
+                swigCMemOwn = cMemoryOwn;
+                swigCPtr = new System.Runtime.InteropServices.HandleRef(this, cPtr);
+              }
+              public Account() : this(pjsua2PINVOKE.new_Account(), true) { SwigDirectorConnect(); }
               [System.Runtime.InteropServices.DllImport("pjsua2", EntryPoint="CSharp_libpjsua2fmaui_new_Account___")]
               public static extern System.IntPtr new_Account();
               public void Dispose() { pjsua2PINVOKE.delete_Account(swigCPtr); }
+              public void registerCallback(AccountCallbackDelegate callback) {
+                this.callback = callback;
+                pjsua2PINVOKE.register_Account_callback(swigCPtr, callback);
+              }
               public void SwigDirectorConnect() { }
             }
             """;
@@ -35,9 +45,243 @@ public sealed class SourceInspectionTests
         Assert.Contains(result.LifecycleFacts, item => item.Kind == LifecycleFactKind.Disposal);
         Assert.Contains(result.LifecycleFacts, item => item.Kind == LifecycleFactKind.NativeDestruction);
         Assert.Contains(result.LifecycleFacts, item => item.Kind == LifecycleFactKind.CallbackRegistration);
+        Assert.Contains(result.LifecycleFacts, item => item.Kind == LifecycleFactKind.DelegateRetention);
+        Assert.Contains(result.LifecycleFacts, item => item.Kind == LifecycleFactKind.DirectorLifecycle);
         Assert.All(result.LifecycleFacts, item => Assert.Equal("managed:src/Platforms/Windows/pjsua2maui/pjsua2/Account.cs::Account", item.Subject.Identifier));
         Assert.Equal(1, result.Coverage!.ManagedTypesDiscovered);
-        Assert.NotEmpty(result.Coverage.ManagedMembersDiscovered.ToString());
+        Assert.Equal(result.LifecycleFacts.Count, result.Coverage.LifecycleCandidatesDiscovered);
+        Assert.Equal(result.LifecycleFacts.Count, result.Coverage.LifecycleCandidatesInspected);
+        Assert.Equal(result.LifecycleFacts.Count, result.Coverage.LifecycleRuntimeNotValidated);
+    }
+
+    [Fact]
+    public void Inspect_CorrelatesCreationOwnershipDisposalAndFinalizerWithoutInferringRuntimeSafety()
+    {
+        var (acquisition, artifact) = CreateFixture("src/Platforms/Windows/pjsua2maui/pjsua2/Owner.cs", ArtifactKind.ManagedSource);
+        var content = """
+            public class Owner : System.IDisposable {
+              private System.Runtime.InteropServices.HandleRef swigCPtr;
+              protected bool swigCMemOwn;
+              internal Owner(System.IntPtr cPtr, bool cMemoryOwn) {
+                swigCMemOwn = cMemoryOwn;
+                swigCPtr = new System.Runtime.InteropServices.HandleRef(this, cPtr);
+              }
+              internal static System.Runtime.InteropServices.HandleRef swigRelease(Owner obj) {
+                var ptr = obj.swigCPtr;
+                obj.swigCMemOwn = false;
+                obj.Dispose();
+                return ptr;
+              }
+              ~Owner() { Dispose(false); }
+              public Owner() : this(pjsua2PINVOKE.new_Owner(), true) { }
+              public void Dispose() { Dispose(true); }
+              protected virtual void Dispose(bool disposing) {
+                if (swigCPtr.Handle != System.IntPtr.Zero) {
+                  if (swigCMemOwn) {
+                    swigCMemOwn = false;
+                    pjsua2PINVOKE.delete_Owner(swigCPtr);
+                  }
+                  swigCPtr = new System.Runtime.InteropServices.HandleRef(null, System.IntPtr.Zero);
+                }
+              }
+            }
+            """;
+
+        var result = new SourceInspection().Inspect(acquisition, artifact, content);
+
+        Assert.Contains(result.LifecycleFacts, fact =>
+            fact.Kind == LifecycleFactKind.Creation &&
+            fact.Status == KnowledgeFactStatus.Established &&
+            fact.Ownership == LifecycleOwnership.Owned);
+        Assert.Contains(result.LifecycleFacts, fact =>
+            fact.Kind == LifecycleFactKind.Ownership &&
+            fact.Ownership == LifecycleOwnership.Transferred &&
+            fact.Status == KnowledgeFactStatus.Established);
+        Assert.Contains(result.LifecycleFacts, fact =>
+            fact.Kind == LifecycleFactKind.NativeDestruction &&
+            fact.Status == KnowledgeFactStatus.Partial &&
+            fact.LastProvenEdge!.Contains("Dispose(bool) -> pjsua2PINVOKE.delete_Owner", StringComparison.Ordinal) &&
+            fact.MissingEvidence is not null);
+        Assert.Contains(result.LifecycleFacts, fact =>
+            fact.Kind == LifecycleFactKind.Finalization &&
+            fact.Status == KnowledgeFactStatus.Established);
+        Assert.All(result.LifecycleFacts, fact =>
+        {
+            Assert.Equal(KnowledgeFactStatus.NotValidated, fact.RuntimeStatus);
+            Assert.True(fact.RequiresRuntimeValidation);
+            Assert.NotNull(fact.Provenance);
+            Assert.True(fact.Provenance!.SourceLine > 0);
+            Assert.Equal(artifact.RelativePath, fact.Provenance.ArtifactPath);
+        });
+    }
+
+    [Fact]
+    public void Inspect_NamesAndCommentsAloneDoNotEstablishOwnershipCallbacksOrThreadAffinity()
+    {
+        var (acquisition, artifact) = CreateFixture("src/Platforms/Windows/pjsua2maui/pjsua2/NamedOnly.cs", ArtifactKind.ManagedSource);
+        var content = """
+            // HandleRef, SWIG_DIRECTORS, registerCallback and Thread.CurrentThread are comments only.
+            public class NamedOnly {
+              private bool swigCMemOwn;
+              private AccountCallbackDelegate callback;
+              public void registerCallback() { }
+            }
+            """;
+
+        var result = new SourceInspection().Inspect(acquisition, artifact, content);
+
+        var ownership = Assert.Single(result.LifecycleFacts, fact => fact.Kind == LifecycleFactKind.Ownership);
+        var delegateRetention = Assert.Single(result.LifecycleFacts, fact => fact.Kind == LifecycleFactKind.DelegateRetention);
+        Assert.Equal(KnowledgeFactStatus.Unknown, ownership.Status);
+        Assert.Equal(LifecycleOwnership.Unknown, ownership.Ownership);
+        Assert.Equal("callback", delegateRetention.Operation);
+        Assert.Contains("does not show a delegate assignment", delegateRetention.MissingEvidence);
+        Assert.DoesNotContain(result.LifecycleFacts, fact =>
+            fact.Kind is LifecycleFactKind.CallbackRegistration or LifecycleFactKind.DirectorLifecycle);
+        Assert.DoesNotContain(result.LifecycleFacts, fact =>
+            fact.Kind == LifecycleFactKind.ThreadingConstraint &&
+            fact.Status == KnowledgeFactStatus.Established);
+    }
+
+    [Fact]
+    public void Inspect_VerbatimStringsDoNotCreateLifecycleEvidence()
+    {
+        var (acquisition, artifact) = CreateFixture("src/Platforms/Windows/pjsua2maui/pjsua2/LiteralOnly.cs", ArtifactKind.ManagedSource);
+        const string content = """
+            public class LiteralOnly {
+              private bool swigCMemOwn;
+              private string sample = @"swigCMemOwn = true; HandleRef";
+            }
+            """;
+
+        var result = new SourceInspection().Inspect(acquisition, artifact, content);
+
+        var ownership = Assert.Single(result.LifecycleFacts);
+        Assert.Equal(LifecycleFactKind.Ownership, ownership.Kind);
+        Assert.Equal(KnowledgeFactStatus.Unknown, ownership.Status);
+        Assert.DoesNotContain(result.LifecycleFacts, fact =>
+            fact.Operation == "swigCMemOwn = true" ||
+            fact.Kind == LifecycleFactKind.Handle);
+    }
+
+    [Fact]
+    public void Inspect_ExpressionOwnershipAndThreadGuardRemainSourceBounded()
+    {
+        var (acquisition, artifact) = CreateFixture("src/Platforms/Windows/pjsua2maui/pjsua2/GuardedOwner.cs", ArtifactKind.ManagedSource);
+        const string content = """
+            public class GuardedOwner {
+              private bool swigCMemOwn;
+              private AccountCallbackDelegate callback;
+              internal GuardedOwner(bool shouldOwn) { swigCMemOwn = shouldOwn; }
+              public void InvokeCallback() {
+                if (System.Environment.CurrentManagedThreadId != 1) throw new System.InvalidOperationException();
+              }
+            }
+            """;
+
+        var result = new SourceInspection().Inspect(acquisition, artifact, content);
+
+        var ownership = Assert.Single(result.LifecycleFacts, fact =>
+            fact.Kind == LifecycleFactKind.Ownership &&
+            fact.Operation == "swigCMemOwn assignment");
+        Assert.Equal(KnowledgeFactStatus.Partial, ownership.Status);
+        Assert.Equal(LifecycleOwnership.Unknown, ownership.Ownership);
+        Assert.NotNull(ownership.MissingEvidence);
+        var threadGuard = Assert.Single(result.LifecycleFacts, fact => fact.Kind == LifecycleFactKind.ThreadingConstraint);
+        Assert.Equal(KnowledgeFactStatus.Established, threadGuard.Status);
+        Assert.Equal(KnowledgeFactStatus.NotValidated, threadGuard.RuntimeStatus);
+    }
+
+    [Fact]
+    public void Inspect_CallbackUnregistrationCallRemainsPartialWithoutNativeLifetimeEvidence()
+    {
+        var (acquisition, artifact) = CreateFixture("src/Platforms/Windows/pjsua2maui/pjsua2/CallbackOwner.cs", ArtifactKind.ManagedSource);
+        const string content = """
+            public class CallbackOwner {
+              private AccountCallbackDelegate callback;
+              public void unregisterCallback(AccountCallbackDelegate callback) {
+                pjsua2PINVOKE.unregister_Account_callback(callback);
+                pjsua2PINVOKE.configure_Account_delegate(callback);
+              }
+            }
+            """;
+
+        var result = new SourceInspection().Inspect(acquisition, artifact, content);
+
+        var unregistration = Assert.Single(result.LifecycleFacts, fact => fact.Kind == LifecycleFactKind.CallbackUnregistration);
+        Assert.Equal(KnowledgeFactStatus.Partial, unregistration.Status);
+        Assert.Equal("unregister_Account_callback", unregistration.Operation);
+        Assert.Contains("Managed member -> pjsua2PINVOKE.unregister_Account_callback", unregistration.LastProvenEdge);
+        Assert.Contains("native wrapper", unregistration.MissingEvidence);
+        Assert.Equal(KnowledgeFactStatus.NotValidated, unregistration.RuntimeStatus);
+        Assert.DoesNotContain(result.LifecycleFacts, fact =>
+            fact.Kind == LifecycleFactKind.CallbackRegistration &&
+            fact.Operation == "configure_Account_delegate");
+    }
+
+    [Fact]
+    public void Inspect_DoesNotMixRepositoryProvenanceFromAnotherPackageBaseline()
+    {
+        var (acquisition, artifact) = CreateFixture("src/Platforms/Windows/pjsua2maui/pjsua2/Account.cs", ArtifactKind.ManagedSource);
+        var repository = new SourceRepositoryDescriptor(
+            "C:/producer",
+            "https://example.test/libpjsua2maui.git",
+            "97c4f575c2eedb6c4a362a9e9ab9226a1cb22769",
+            "v2.18.0.0",
+            "C:/pjproject",
+            "https://example.test/pjproject.git",
+            "bd4a7189d83d94237b6f42f3b8274664dbe6ff94");
+
+        var result = new SourceInspection().Inspect(
+            acquisition,
+            artifact,
+            "public class Account { private bool swigCMemOwn; }",
+            repository);
+
+        var fact = Assert.Single(result.LifecycleFacts);
+        Assert.Equal(ProvenanceKind.PackageArtifact, fact.Provenance!.Kind);
+        Assert.Null(fact.Provenance.Revision);
+        Assert.Null(fact.Provenance.PjprojectRevision);
+        Assert.Equal(artifact.RelativePath, fact.Provenance.ArtifactPath);
+    }
+
+    [Fact]
+    public void Inspect_NativeDirectorMacroRemainsPartialAndRuntimeUnvalidated()
+    {
+        var (acquisition, artifact) = CreateFixture("src/Platforms/Windows/cpp/pjsua2_wrap.cpp", ArtifactKind.NativeSource);
+
+        var result = new SourceInspection().Inspect(acquisition, artifact, "#define SWIG_DIRECTORS\n");
+
+        var director = Assert.Single(result.LifecycleFacts);
+        Assert.Equal(LifecycleFactKind.DirectorLifecycle, director.Kind);
+        Assert.Equal(KnowledgeFactStatus.Partial, director.Status);
+        Assert.Equal(KnowledgeFactStatus.NotValidated, director.RuntimeStatus);
+        Assert.NotNull(director.Provenance!.SourceLine);
+        Assert.Equal(1, result.Coverage!.LifecycleDirectorCandidates);
+    }
+
+    [Fact]
+    public void Inspect_LifecycleOutputAndCandidateCountersAreDeterministic()
+    {
+        var (acquisition, artifact) = CreateFixture("src/Platforms/Windows/pjsua2maui/pjsua2/Deterministic.cs", ArtifactKind.ManagedSource);
+        const string content = """
+            public class Deterministic {
+              private System.Runtime.InteropServices.HandleRef swigCPtr;
+              protected bool swigCMemOwn;
+              public void Dispose() { if (swigCMemOwn) { pjsua2PINVOKE.delete_Deterministic(swigCPtr); } }
+            }
+            """;
+        var inspector = new SourceInspection();
+
+        var first = inspector.Inspect(acquisition, artifact, content);
+        var second = inspector.Inspect(acquisition, artifact, content);
+
+        Assert.Equal(first.LifecycleFacts, second.LifecycleFacts);
+        Assert.Equal(first.Coverage, second.Coverage);
+        Assert.Equal(first.Coverage!.LifecycleCandidatesDiscovered, first.Coverage.LifecycleCandidatesInspected);
+        Assert.Equal(
+            first.Coverage.LifecycleEstablished + first.Coverage.LifecyclePartial + first.Coverage.LifecycleUnknown + first.Coverage.LifecycleUnparsed + first.Coverage.LifecycleNotApplicable,
+            first.Coverage.LifecycleCandidatesInspected);
     }
 
     [Fact]
@@ -108,9 +352,20 @@ public sealed class SourceInspectionTests
 
         var missingBody = new SourceInspection().Inspect(acquisition, artifact, "public class MissingBody;");
         var incompleteBody = new SourceInspection().Inspect(acquisition, artifact, "public class Incomplete { public void Dispose() {");
+        var incompleteHandle = new SourceInspection().Inspect(acquisition, artifact, "public class IncompleteHandle { private HandleRef swigCPtr;");
+        var incompleteDestructor = new SourceInspection().Inspect(acquisition, artifact, "public class IncompleteDestructor { pjsua2PINVOKE.delete_IncompleteDestructor();");
 
         Assert.Contains("MissingBody", missingBody.Symbols);
-        Assert.Contains(incompleteBody.LifecycleFacts, fact => fact.Kind == LifecycleFactKind.Disposal);
+        Assert.Contains(incompleteBody.LifecycleFacts, fact =>
+            fact.Kind == LifecycleFactKind.Disposal &&
+            fact.Status == KnowledgeFactStatus.Unparsed &&
+            fact.MissingEvidence is not null);
+        Assert.Contains(incompleteHandle.LifecycleFacts, fact =>
+            fact.Kind == LifecycleFactKind.Handle &&
+            fact.Status == KnowledgeFactStatus.Unparsed);
+        Assert.Contains(incompleteDestructor.LifecycleFacts, fact =>
+            fact.Kind == LifecycleFactKind.NativeDestruction &&
+            fact.Status == KnowledgeFactStatus.Unparsed);
     }
 
     [Fact]

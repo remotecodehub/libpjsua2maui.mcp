@@ -57,6 +57,8 @@ public sealed class Phase2CBaselineIntegrationTests
 
             Assert.Equal("2.17.0.5", legacyReport.Version);
             Assert.Equal("2.18.0", currentReport.Version);
+            AssertLifecycleBaseline(legacyResult, legacy, legacyReport, "7dfdd229f944b5f236b27cc19cdc97c3cf717567", "5a457451fa2712ba18e12b01738e8ff3af2b26fd");
+            AssertLifecycleBaseline(currentResult, current, currentReport, "97c4f575c2eedb6c4a362a9e9ab9226a1cb22769", "bd4a7189d83d94237b6f42f3b8274664dbe6ff94");
             Assert.NotEmpty(legacyReport.NativeRids);
             Assert.NotEmpty(currentReport.NativeRids);
             Assert.Contains("iossimulator-x64", legacyReport.NativeRids);
@@ -141,6 +143,17 @@ public sealed class Phase2CBaselineIntegrationTests
             result.SourceCoverage.PInvokeDeclarationsDiscovered,
             result.SourceCoverage.ManagedTypesDiscovered,
             result.SourceCoverage.ManagedMembersDiscovered,
+            result.SourceCoverage.LifecycleTypesDiscovered,
+            result.SourceCoverage.LifecycleTypesInspected,
+            result.SourceCoverage.LifecycleCandidatesDiscovered,
+            result.SourceCoverage.LifecycleCandidatesInspected,
+            result.SourceCoverage.LifecycleEstablished,
+            result.SourceCoverage.LifecyclePartial,
+            result.SourceCoverage.LifecycleUnknown,
+            result.SourceCoverage.LifecycleUnparsed,
+            result.SourceCoverage.LifecycleNotApplicable,
+            result.SourceCoverage.LifecycleRuntimeNotValidated,
+            result.LifecycleFacts.Count,
             result.Relationships.Count(item => item.Status == KnowledgeFactStatus.Established),
             result.Relationships.Count(item => item.Status == KnowledgeFactStatus.Partial),
             result.Relationships.Count(item => item.Status == KnowledgeFactStatus.Unknown),
@@ -153,6 +166,33 @@ public sealed class Phase2CBaselineIntegrationTests
                 item.Architecture,
                 item.Status.ToString(),
                 item.GapReason?.ToString())).ToArray());
+    }
+
+    private static void AssertLifecycleBaseline(
+        PackageExtractionResult extraction,
+        PackageAcquisitionResult acquisition,
+        BaselineReport report,
+        string producerRevision,
+        string pjprojectRevision)
+    {
+        Assert.NotEmpty(extraction.LifecycleFacts);
+        Assert.Equal(report.LifecycleCandidatesDiscovered, report.LifecycleCandidatesInspected);
+        Assert.Equal(report.LifecycleFactCount, report.LifecycleCandidatesInspected);
+        Assert.Equal(
+            report.LifecycleEstablished + report.LifecyclePartial + report.LifecycleUnknown + report.LifecycleUnparsed + report.LifecycleNotApplicable,
+            report.LifecycleCandidatesInspected);
+        Assert.All(extraction.LifecycleFacts, fact =>
+        {
+            Assert.Equal(acquisition.Manifest.Identity, fact.KnowledgeSet);
+            Assert.Equal(KnowledgeFactStatus.NotValidated, fact.RuntimeStatus);
+            Assert.True(fact.RequiresRuntimeValidation);
+            Assert.NotNull(fact.Provenance);
+            Assert.Equal(report.Sha256, fact.Provenance!.PackageHash);
+            Assert.Equal(producerRevision, fact.Provenance.Revision);
+            Assert.Equal(pjprojectRevision, fact.Provenance.PjprojectRevision);
+            Assert.NotNull(fact.Provenance.ArtifactPath);
+            Assert.NotNull(fact.Provenance.SourceLine);
+        });
     }
 
     private static async Task DownloadPackageAsync(HttpClient httpClient, string storageDirectory, string version)
@@ -242,6 +282,17 @@ public sealed class Phase2CBaselineIntegrationTests
         int PInvokeDeclarationCount,
         int ManagedTypeCount,
         int ManagedMemberCount,
+        int LifecycleTypeCount,
+        int LifecycleTypesInspected,
+        int LifecycleCandidatesDiscovered,
+        int LifecycleCandidatesInspected,
+        int LifecycleEstablished,
+        int LifecyclePartial,
+        int LifecycleUnknown,
+        int LifecycleUnparsed,
+        int LifecycleNotApplicable,
+        int LifecycleRuntimeNotValidated,
+        int LifecycleFactCount,
         int EstablishedRelations,
         int PartialRelations,
         int UnknownRelations,

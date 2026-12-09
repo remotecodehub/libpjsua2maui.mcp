@@ -6,5 +6,8 @@ public enum KnowledgeFactStatus
     Established,
     Partial,
     Unknown,
-    Conflicting
+    Conflicting,
+    Unparsed,
+    NotApplicable,
+    NotValidated
 }

@@ -57,7 +57,7 @@ public sealed class PackageKnowledgeExtractor : IPackageKnowledgeExtractor
                 using var reader = new StreamReader(sourceEntry.Open());
                 var content = await reader.ReadToEndAsync(cancellationToken);
                 sourceContents[sourceArtifact.RelativePath] = content;
-                var inspection = sourceInspector.Inspect(acquisition, sourceArtifact, content);
+                var inspection = sourceInspector.Inspect(acquisition, sourceArtifact, content, _sourceRepository);
                 sourceInspections.Add(inspection);
                 sourceCoverage = sourceCoverage.Add(inspection.Coverage ?? new SourceInspectionCoverage());
                 sourceDiagnostics.AddRange(inspection.Diagnostics ?? []);

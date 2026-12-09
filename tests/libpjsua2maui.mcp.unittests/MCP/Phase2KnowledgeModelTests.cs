@@ -40,6 +40,13 @@ public sealed class Phase2KnowledgeModelTests
             Assert.Equal(LifecycleFactKind.Disposal, lifecycle.Kind);
             Assert.Equal(ProvenanceKind.RepositorySource, lifecycle.Provenance!.Kind);
             Assert.Contains("destruction", lifecycle.Provenance.Limitations!, StringComparison.Ordinal);
+            Assert.Equal(LifecycleOwnership.Owned, lifecycle.Ownership);
+            Assert.Equal("delete_Account", lifecycle.Operation);
+            Assert.Equal(KnowledgeFactStatus.NotValidated, lifecycle.RuntimeStatus);
+            Assert.Equal("2.17.0.5-package-sha256", lifecycle.Provenance.PackageHash);
+            Assert.Equal("5a457451fa2712ba18e12b01738e8ff3af2b26fd", lifecycle.Provenance.PjprojectRevision);
+            Assert.Equal(43, lifecycle.Provenance.SourceLine);
+            Assert.Equal(45, lifecycle.Provenance.SourceLineEnd);
             var platform = Assert.Single(loaded.PlatformEvidence);
             Assert.Equal(KnowledgePlatform.Android, platform.Platform);
             Assert.Equal(PlatformArtifactStatus.Present, platform.ManagedAssembly);
@@ -105,6 +112,17 @@ public sealed class Phase2KnowledgeModelTests
         var unknownFact = new LifecycleFact(identity, source, LifecycleFactKind.ThreadingConstraint, KnowledgeFactStatus.Unknown);
         Assert.Null(unknownFact.Value);
         Assert.Null(unknownFact.Provenance);
+        Assert.Equal(KnowledgeFactStatus.NotValidated, unknownFact.RuntimeStatus);
+
+        var notApplicableFact = new LifecycleFact(
+            identity,
+            source,
+            LifecycleFactKind.NativeDestruction,
+            KnowledgeFactStatus.NotApplicable,
+            "The inspected declaration is an enum, not a native wrapper.",
+            new FactProvenance(identity, ProvenanceKind.PackageArtifact, "src/Platforms/Android/pjsua2maui/pjsua2/Example.cs"));
+        Assert.Equal(KnowledgeFactStatus.NotApplicable, notApplicableFact.Status);
+        Assert.NotNull(notApplicableFact.Provenance);
 
         var foreign = new KnowledgeSetIdentity(new PackageIdentity("libpjsua2maui"), PackageVersion.Parse("2.17.0.5"));
         Assert.Throws<ArgumentException>(() => new KnowledgeRelationship(identity, "x", "source", provenance: new FactProvenance(foreign, ProvenanceKind.RepositorySource)));
@@ -133,6 +151,7 @@ public sealed class Phase2KnowledgeModelTests
         Assert.Throws<InvalidDataException>(() => new JsonKnowledgeStore.NodeDto { Kind = "ManagedSymbol", Resolution = "bad", Identifier = "x" }.ToModel());
         Assert.Throws<InvalidDataException>(() => new JsonKnowledgeStore.LifecycleFactDto { Kind = "bad", Status = "Unknown", Subject = new JsonKnowledgeStore.NodeDto { Kind = "ManagedSymbol", Resolution = "Identified", Identifier = "x" } }.ToModel(CreateExtraction().Acquisition.Manifest.Identity));
         Assert.Throws<InvalidDataException>(() => new JsonKnowledgeStore.LifecycleFactDto { Kind = "Ownership", Status = "bad", Subject = new JsonKnowledgeStore.NodeDto { Kind = "ManagedSymbol", Resolution = "Identified", Identifier = "x" } }.ToModel(CreateExtraction().Acquisition.Manifest.Identity));
+        Assert.Throws<InvalidDataException>(() => new JsonKnowledgeStore.LifecycleFactDto { Kind = "Ownership", Status = "Unknown", Ownership = "bad", Subject = new JsonKnowledgeStore.NodeDto { Kind = "ManagedSymbol", Resolution = "Identified", Identifier = "x" } }.ToModel(CreateExtraction().Acquisition.Manifest.Identity));
         Assert.Throws<InvalidDataException>(() => new JsonKnowledgeStore.PlatformEvidenceDto { Platform = "bad", ManagedAssembly = "Present", NativeArtifact = "Unknown", Confidence = "Strong", Subject = new JsonKnowledgeStore.NodeDto { Kind = "ManagedSymbol", Resolution = "Identified", Identifier = "x" } }.ToModel(CreateExtraction().Acquisition.Manifest.Identity));
 
         var identity = CreateExtraction().Acquisition.Manifest.Identity;
@@ -158,7 +177,32 @@ public sealed class Phase2KnowledgeModelTests
         var native = new KnowledgeNodeReference(KnowledgeNodeKind.NativeSymbol, KnowledgeNodeResolution.Unknown, null);
         var source = new FactProvenance(identity, ProvenanceKind.RepositorySource, sourceReference: "src/libpjsua2maui/Platforms/Android/pjsua2maui/pjsua2/Account.cs", limitations: "Generated source does not identify a single pjproject symbol.");
         var relation = new KnowledgeRelationship(identity, "managed-to-native", managed, native, KnowledgeFactStatus.Partial, source);
-        var lifecycle = new LifecycleFact(identity, managed, LifecycleFactKind.Disposal, KnowledgeFactStatus.Established, "Dispose clears HandleRef and conditionally invokes delete_Account.", new FactProvenance(identity, ProvenanceKind.RepositorySource, sourceReference: "src/libpjsua2maui/Platforms/Android/pjsua2maui/pjsua2/Account.cs", limitations: "The generated disposal path demonstrates native destruction only when swigCMemOwn is true."));
+        var lifecycleProvenance = new FactProvenance(
+            identity,
+            ProvenanceKind.RepositorySource,
+            sourceReference: "src/libpjsua2maui/Platforms/Android/pjsua2maui/pjsua2/Account.cs",
+            limitations: "The generated disposal path demonstrates native destruction only when swigCMemOwn is true.",
+            revision: "7dfdd229f944b5f236b27cc19cdc97c3cf717567",
+            packageHash: "2.17.0.5-package-sha256",
+            pjprojectRepository: "https://github.com/pjsip/pjproject.git",
+            pjprojectRevision: "5a457451fa2712ba18e12b01738e8ff3af2b26fd",
+            sourceLine: 43,
+            sourceLineEnd: 45);
+        var related = new KnowledgeNodeReference(KnowledgeNodeKind.WrapperSymbol, "pinvoke:delete_Account");
+        var lifecycle = new LifecycleFact(
+            identity,
+            managed,
+            LifecycleFactKind.Disposal,
+            KnowledgeFactStatus.Established,
+            "Dispose clears HandleRef and conditionally invokes delete_Account.",
+            lifecycleProvenance,
+            KnowledgeConfidence.Confirmed,
+            related,
+            LifecycleOwnership.Owned,
+            "delete_Account",
+            "Managed Dispose(bool) -> pjsua2PINVOKE.delete_Account",
+            "The native destructor chain was not runtime validated.",
+            KnowledgeFactStatus.NotValidated);
         var platform = new PlatformEvidence(identity, managed, KnowledgePlatform.Android, "net10.0-android", "android-arm64", PlatformArtifactStatus.Present, PlatformArtifactStatus.Unknown, KnowledgeConfidence.Strong, new FactProvenance(identity, ProvenanceKind.PackageArtifact, assembly.RelativePath, targetFramework: "net10.0-android", runtimeIdentifier: "android-arm64"), "Runtime loading was not executed.", PlatformArtifactStatus.Unknown, PlatformArtifactStatus.Unknown, PlatformArtifactStatus.Unknown, PlatformRuntimeStatus.NotValidated, [assembly.RelativePath]);
         return new PackageExtractionResult(acquisition, [], [], [], [], [relation], [lifecycle], [platform]);
     }

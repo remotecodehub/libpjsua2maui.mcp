@@ -79,17 +79,19 @@ Phase 2C evidence currently available:
 - `2.17.0.5`: SHA-256 `13891481C5E31F4848D993F7A49348FB00EF2EEC2AD4736CD3DBEE75FC802586`; 1,334 entries; 4 assemblies; 11 native RIDs; 31 native artifacts.
 - `2.18.0`: SHA-256 `5E621EC8C2A621BA3F7DC945E2A89E06271272EFD92C50CCEC03D251361F43EE`; 1,340 entries; 4 assemblies; 9 native RIDs; 21 native artifacts.
 - The current package removes `iossimulator-x64` and `maccatalyst-x64` relative to `2.17.0.5`; Android `x86_64` remains published.
-- The legacy producer and pjproject revisions are independently pinned as `7dfdd229f944b5f236b27cc19cdc97c3cf717567` and `5a457451fa2712ba18e8ff3af2b26fd`.
+- The legacy producer and pjproject revisions are independently pinned as `7dfdd229f944b5f236b27cc19cdc97c3cf717567` and `5a457451fa2712ba18e12b01738e8ff3af2b26fd`.
 - The current submodule checkout is `97c4f575c2eedb6c4a362a9e9ab9226a1cb22769` with pjproject gitlink `bd4a7189d83d94237b6f42f3b8274664dbe6ff94`.
 - Architecture is derived from package RIDs and artifact paths; native runtime tools are not required.
 - Native binary export/linkage is outside the static mapping scope and is not asserted without a separately reproducible native-symbol evidence source.
 
 ### Phase 2D — Lifecycle, ownership and behavioral evidence model
 
-- [ ] Model creation, ownership, native handles, `HandleRef`, `swigCMemOwn`, `Dispose`, finalizers and `delete_*` relationships per applicable type.
-- [ ] Model callback registration/unregistration, delegate retention, director evidence and callback-related lifetime relationships where statically demonstrable.
-- [ ] Identify parent/child ownership and thread-affinity/lifetime semantics only when supported by source/artifact evidence; do not infer runtime behavior from naming alone.
-- [ ] Represent runtime-only semantics separately from static evidence and keep runtime validation explicitly `NotValidated` until an actual runtime validation path exists.
+Status: `[~]` in progress. The shared model and conservative static extraction now record lifecycle facts from the inspected managed and generated native sources, including package/source provenance, source lines, ownership classification, operation, last proven edge, missing evidence, and separate runtime status. Both supported baselines have measured integration evidence and both mandatory quality gate targets pass; the broader acceptance items remain open. Static extraction does not establish runtime safety or complete semantic coverage.
+
+- [~] Model observable creation, ownership assignments/transfers, native handles, `HandleRef`, `swigCMemOwn`, `Dispose`, finalizers and managed-to-P/Invoke `delete_*` edges; preserve missing downstream evidence.
+- [~] Model callback registration/unregistration call sites, delegate fields, director evidence and callback-related lifetime dependencies where the source pattern is demonstrable.
+- [ ] Establish complete parent/child ownership and destruction ordering per applicable type; identify thread-affinity/lifetime semantics only when supported by source/artifact evidence.
+- [x] Represent runtime-only semantics separately from static evidence; extracted lifecycle facts remain `NotValidated` for runtime until an actual runtime validation path exists.
 
 ### Phase 2E — Evidence gate and completion criteria
 

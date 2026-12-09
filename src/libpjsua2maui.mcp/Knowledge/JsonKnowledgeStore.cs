@@ -267,16 +267,61 @@ public sealed class JsonKnowledgeStore : IKnowledgeStore
     public sealed class LifecycleFactDto
     {
         public NodeDto? Subject { get; set; }
+        public NodeDto? RelatedSubject { get; set; }
         public string? Kind { get; set; }
         public string? Status { get; set; }
         public string? Confidence { get; set; }
         public string? Value { get; set; }
+        public string? Ownership { get; set; }
+        public string? Operation { get; set; }
+        public string? LastProvenEdge { get; set; }
+        public string? MissingEvidence { get; set; }
+        public string? RuntimeStatus { get; set; }
+        public bool RequiresRuntimeValidation { get; set; } = true;
         public ProvenanceDto? Provenance { get; set; }
-        public static LifecycleFactDto From(LifecycleFact x) => new() { Subject = NodeDto.From(x.Subject), Kind = x.Kind.ToString(), Status = x.Status.ToString(), Confidence = x.Confidence.ToString(), Value = x.Value, Provenance = ProvenanceDto.From(x.Provenance) };
+        public static LifecycleFactDto From(LifecycleFact x) => new()
+        {
+            Subject = NodeDto.From(x.Subject),
+            RelatedSubject = x.RelatedSubject is null ? null : NodeDto.From(x.RelatedSubject),
+            Kind = x.Kind.ToString(),
+            Status = x.Status.ToString(),
+            Confidence = x.Confidence.ToString(),
+            Value = x.Value,
+            Ownership = x.Ownership?.ToString(),
+            Operation = x.Operation,
+            LastProvenEdge = x.LastProvenEdge,
+            MissingEvidence = x.MissingEvidence,
+            RuntimeStatus = x.RuntimeStatus.ToString(),
+            RequiresRuntimeValidation = x.RequiresRuntimeValidation,
+            Provenance = ProvenanceDto.From(x.Provenance)
+        };
         public LifecycleFact ToModel(KnowledgeSetIdentity identity)
         {
-            if (Subject is null || !TryParseEnum(Kind, out LifecycleFactKind kind) || !TryParseEnum(Status, out KnowledgeFactStatus status) || !TryParseEnum(Confidence ?? KnowledgeConfidence.Unknown.ToString(), out KnowledgeConfidence confidence)) throw new InvalidDataException("Invalid lifecycle fact.");
-            return new LifecycleFact(identity, Subject.ToModel(), kind, status, Value, Provenance?.ToModel(identity), confidence);
+            if (Subject is null ||
+                !TryParseEnum(Kind, out LifecycleFactKind kind) ||
+                !TryParseEnum(Status, out KnowledgeFactStatus status) ||
+                !TryParseEnum(Confidence ?? KnowledgeConfidence.Unknown.ToString(), out KnowledgeConfidence confidence) ||
+                !TryParseOptionalEnum(Ownership, out LifecycleOwnership? ownership) ||
+                !TryParseEnum(RuntimeStatus ?? KnowledgeFactStatus.NotValidated.ToString(), out KnowledgeFactStatus runtimeStatus))
+            {
+                throw new InvalidDataException("Invalid lifecycle fact.");
+            }
+
+            return new LifecycleFact(
+                identity,
+                Subject.ToModel(),
+                kind,
+                status,
+                Value,
+                Provenance?.ToModel(identity),
+                confidence,
+                RelatedSubject?.ToModel(),
+                ownership,
+                Operation,
+                LastProvenEdge,
+                MissingEvidence,
+                runtimeStatus,
+                RequiresRuntimeValidation);
         }
     }
 
@@ -407,12 +452,19 @@ public sealed class JsonKnowledgeStore : IKnowledgeStore
         public string? TargetFramework { get; set; }
         public string? RuntimeIdentifier { get; set; }
         public string? Evidence { get; set; }
+        public string? PackageHash { get; set; }
+        public string? PjprojectRepository { get; set; }
+        public string? PjprojectRevision { get; set; }
+        public int? SourceLine { get; set; }
+        public int? SourceLineEnd { get; set; }
         public static ProvenanceDto? From(FactProvenance? x) => x is null ? null : new()
         {
             Kind = x.Kind.ToString(), ArtifactPath = x.ArtifactPath, SymbolQualifiedName = x.Symbol?.QualifiedName,
             SymbolKind = x.Symbol?.Kind.ToString(), SourceReference = x.SourceReference, Limitations = x.Limitations,
             Repository = x.Repository, Revision = x.Revision, Tag = x.Tag, TargetFramework = x.TargetFramework,
-            RuntimeIdentifier = x.RuntimeIdentifier, Evidence = x.Evidence
+            RuntimeIdentifier = x.RuntimeIdentifier, Evidence = x.Evidence, PackageHash = x.PackageHash,
+            PjprojectRepository = x.PjprojectRepository, PjprojectRevision = x.PjprojectRevision,
+            SourceLine = x.SourceLine, SourceLineEnd = x.SourceLineEnd
         };
         public FactProvenance ToModel(KnowledgeSetIdentity identity)
         {
@@ -423,7 +475,25 @@ public sealed class JsonKnowledgeStore : IKnowledgeStore
                 if (!TryParseEnum(SymbolKind, out SymbolKind symbolKind)) throw new InvalidDataException("Invalid provenance symbol kind.");
                 symbol = new SymbolIdentity(SymbolQualifiedName, symbolKind);
             }
-            return new FactProvenance(identity, kind, ArtifactPath, symbol, SourceReference, Limitations, Repository, Revision, Tag, TargetFramework, RuntimeIdentifier, Evidence);
+            return new FactProvenance(identity, kind, ArtifactPath, symbol, SourceReference, Limitations, Repository, Revision, Tag, TargetFramework, RuntimeIdentifier, Evidence, PackageHash, PjprojectRepository, PjprojectRevision, SourceLine, SourceLineEnd);
         }
+    }
+
+    private static bool TryParseOptionalEnum<T>(string? value, out T? result) where T : struct, Enum
+    {
+        if (value is null)
+        {
+            result = null;
+            return true;
+        }
+
+        if (TryParseEnum(value, out T parsed))
+        {
+            result = parsed;
+            return true;
+        }
+
+        result = null;
+        return false;
     }
 }

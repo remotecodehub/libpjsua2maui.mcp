@@ -34,6 +34,28 @@ public sealed record SourceInspectionCoverage
     public int NativeLinkageRelationshipsPartial { get; init; }
     public int NativeLinkageRelationshipsUnknown { get; init; }
     public int UnsupportedUnparsedConstructs { get; init; }
+    public int LifecycleTypesDiscovered { get; init; }
+    public int LifecycleTypesInspected { get; init; }
+    public int LifecycleCandidatesDiscovered { get; init; }
+    public int LifecycleCandidatesInspected { get; init; }
+    public int LifecycleCreationCandidates { get; init; }
+    public int LifecycleOwnershipCandidates { get; init; }
+    public int LifecycleHandleCandidates { get; init; }
+    public int LifecycleDisposalCandidates { get; init; }
+    public int LifecycleFinalizationCandidates { get; init; }
+    public int LifecycleNativeDestructionCandidates { get; init; }
+    public int LifecycleCallbackRegistrationCandidates { get; init; }
+    public int LifecycleCallbackUnregistrationCandidates { get; init; }
+    public int LifecycleDelegateRetentionCandidates { get; init; }
+    public int LifecycleDirectorCandidates { get; init; }
+    public int LifecycleDependencyCandidates { get; init; }
+    public int LifecycleThreadingCandidates { get; init; }
+    public int LifecycleEstablished { get; init; }
+    public int LifecyclePartial { get; init; }
+    public int LifecycleUnknown { get; init; }
+    public int LifecycleUnparsed { get; init; }
+    public int LifecycleNotApplicable { get; init; }
+    public int LifecycleRuntimeNotValidated { get; init; }
 
     public SourceInspectionCoverage Add(SourceInspectionCoverage other)
     {
@@ -70,7 +92,29 @@ public sealed record SourceInspectionCoverage
             NativeLinkageRelationshipsEstablished = NativeLinkageRelationshipsEstablished + other.NativeLinkageRelationshipsEstablished,
             NativeLinkageRelationshipsPartial = NativeLinkageRelationshipsPartial + other.NativeLinkageRelationshipsPartial,
             NativeLinkageRelationshipsUnknown = NativeLinkageRelationshipsUnknown + other.NativeLinkageRelationshipsUnknown,
-            UnsupportedUnparsedConstructs = UnsupportedUnparsedConstructs + other.UnsupportedUnparsedConstructs
+            UnsupportedUnparsedConstructs = UnsupportedUnparsedConstructs + other.UnsupportedUnparsedConstructs,
+            LifecycleTypesDiscovered = LifecycleTypesDiscovered + other.LifecycleTypesDiscovered,
+            LifecycleTypesInspected = LifecycleTypesInspected + other.LifecycleTypesInspected,
+            LifecycleCandidatesDiscovered = LifecycleCandidatesDiscovered + other.LifecycleCandidatesDiscovered,
+            LifecycleCandidatesInspected = LifecycleCandidatesInspected + other.LifecycleCandidatesInspected,
+            LifecycleCreationCandidates = LifecycleCreationCandidates + other.LifecycleCreationCandidates,
+            LifecycleOwnershipCandidates = LifecycleOwnershipCandidates + other.LifecycleOwnershipCandidates,
+            LifecycleHandleCandidates = LifecycleHandleCandidates + other.LifecycleHandleCandidates,
+            LifecycleDisposalCandidates = LifecycleDisposalCandidates + other.LifecycleDisposalCandidates,
+            LifecycleFinalizationCandidates = LifecycleFinalizationCandidates + other.LifecycleFinalizationCandidates,
+            LifecycleNativeDestructionCandidates = LifecycleNativeDestructionCandidates + other.LifecycleNativeDestructionCandidates,
+            LifecycleCallbackRegistrationCandidates = LifecycleCallbackRegistrationCandidates + other.LifecycleCallbackRegistrationCandidates,
+            LifecycleCallbackUnregistrationCandidates = LifecycleCallbackUnregistrationCandidates + other.LifecycleCallbackUnregistrationCandidates,
+            LifecycleDelegateRetentionCandidates = LifecycleDelegateRetentionCandidates + other.LifecycleDelegateRetentionCandidates,
+            LifecycleDirectorCandidates = LifecycleDirectorCandidates + other.LifecycleDirectorCandidates,
+            LifecycleDependencyCandidates = LifecycleDependencyCandidates + other.LifecycleDependencyCandidates,
+            LifecycleThreadingCandidates = LifecycleThreadingCandidates + other.LifecycleThreadingCandidates,
+            LifecycleEstablished = LifecycleEstablished + other.LifecycleEstablished,
+            LifecyclePartial = LifecyclePartial + other.LifecyclePartial,
+            LifecycleUnknown = LifecycleUnknown + other.LifecycleUnknown,
+            LifecycleUnparsed = LifecycleUnparsed + other.LifecycleUnparsed,
+            LifecycleNotApplicable = LifecycleNotApplicable + other.LifecycleNotApplicable,
+            LifecycleRuntimeNotValidated = LifecycleRuntimeNotValidated + other.LifecycleRuntimeNotValidated
         };
     }
 }

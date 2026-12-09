@@ -17,7 +17,12 @@ public sealed record FactProvenance
         string? tag = null,
         string? targetFramework = null,
         string? runtimeIdentifier = null,
-        string? evidence = null)
+        string? evidence = null,
+        string? packageHash = null,
+        string? pjprojectRepository = null,
+        string? pjprojectRevision = null,
+        int? sourceLine = null,
+        int? sourceLineEnd = null)
     {
         KnowledgeSet = knowledgeSet ?? throw new ArgumentNullException(nameof(knowledgeSet));
         Kind = kind;
@@ -31,6 +36,20 @@ public sealed record FactProvenance
         TargetFramework = OptionalText(targetFramework, nameof(targetFramework));
         RuntimeIdentifier = OptionalText(runtimeIdentifier, nameof(runtimeIdentifier));
         Evidence = OptionalText(evidence, nameof(evidence));
+        PackageHash = OptionalText(packageHash, nameof(packageHash));
+        PjprojectRepository = OptionalText(pjprojectRepository, nameof(pjprojectRepository));
+        PjprojectRevision = OptionalText(pjprojectRevision, nameof(pjprojectRevision));
+        SourceLine = ValidateLine(sourceLine, nameof(sourceLine));
+        SourceLineEnd = ValidateLine(sourceLineEnd, nameof(sourceLineEnd));
+
+        if (SourceLineEnd is not null && SourceLine is null)
+        {
+            throw new ArgumentException("A source end line requires a source start line.", nameof(sourceLineEnd));
+        }
+        if (SourceLineEnd is not null && SourceLineEnd < SourceLine)
+        {
+            throw new ArgumentException("A source end line cannot precede the start line.", nameof(sourceLineEnd));
+        }
     }
 
     public KnowledgeSetIdentity KnowledgeSet { get; }
@@ -50,6 +69,11 @@ public sealed record FactProvenance
     public string? TargetFramework { get; }
     public string? RuntimeIdentifier { get; }
     public string? Evidence { get; }
+    public string? PackageHash { get; }
+    public string? PjprojectRepository { get; }
+    public string? PjprojectRevision { get; }
+    public int? SourceLine { get; }
+    public int? SourceLineEnd { get; }
 
     private static string? OptionalText(string? value, string parameterName)
     {
@@ -61,6 +85,16 @@ public sealed record FactProvenance
         if (string.IsNullOrWhiteSpace(value))
         {
             throw new ArgumentException("An optional provenance value must contain text when supplied.", parameterName);
+        }
+
+        return value;
+    }
+
+    private static int? ValidateLine(int? value, string parameterName)
+    {
+        if (value is <= 0)
+        {
+            throw new ArgumentOutOfRangeException(parameterName, "A source line must be greater than zero.");
         }
 
         return value;

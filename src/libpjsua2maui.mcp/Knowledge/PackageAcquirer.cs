@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -101,12 +102,15 @@ public sealed class PackageAcquirer(HttpClient httpClient, PackageAcquisitionOpt
             }
 
             var artifacts = DiscoverArtifacts(entries, package, packageVersion);
+            stream.Position = 0;
+            var packageHash = Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken));
 
             var manifest = new KnowledgeManifest(
                 new KnowledgeSetIdentity(package, packageVersion),
                 new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     ["artifactPath"] = Path.GetFullPath(artifactPath),
+                    ["packageSha256"] = packageHash,
                     ["source"] = "NuGet flat container"
                 },
                 artifacts,

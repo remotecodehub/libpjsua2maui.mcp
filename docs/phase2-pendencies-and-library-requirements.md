@@ -2,7 +2,7 @@
 
 > Updated 2026-12-09: `2.17.0.5` is the minimum supported inspection baseline and `2.18.0` is the current published baseline. Both are independently acquired and inspected; their package/source provenance must never be mixed.
 
-> Current status: Phase 2A, 2B and 2C are complete. Phase 2C statically maps both supported package baselines through generated C# / P/Invoke / C++ wrapper / pjproject evidence and records native distribution by package RID/path. `Partial` and `Unknown` remain valid outcomes where the available evidence does not prove the complete relationship. Phase 2D and 2E remain pending.
+> Current status: Phase 2A, 2B and 2C are complete. Phase 2D is in progress: lifecycle facts are modeled and conservatively extracted from inspected source with versioned provenance, source locations, evidence gaps, and separate runtime status. Both supported package baselines have measured lifecycle candidate counts, and both mandatory quality gate targets pass; broader Phase 2D acceptance criteria remain open. Phase 2E remains pending and is not started.
 
 ## 1. Objetivo e escopo
 
@@ -43,9 +43,9 @@ Version `2.18.0` is the current published baseline. Its producer revision is `97
 
 The published managed TFMs are:
 
-- `net10.0-android36.0`;
-- `net10.0-ios26.0`;
-- `net10.0-maccatalyst26.0`;
+- `net11.0-android37.0`;
+- `net11.0-ios27.2`;
+- `net11.0-maccatalyst27.2`;
 - `net10.0-windows10.0.19041`.
 
 XML documentation continues to be read per TFM from `/lib/<tfm>/`. Generated XML does not require `<summary>`: `///` comments may appear directly as member text, while `<param>` is used where applicable.
@@ -101,16 +101,19 @@ Overload-family association uses the pjproject type and member name. A declarati
 
 ### 3.4 Lifecycle, Ownership, Callbacks, Handles, and Disposal
 
-**Status: Phase 2D pending; existing structural facts from Phase 2B/2C do not complete lifecycle and ownership modeling.**
+**Status: Phase 2D in progress; the current static model and source extraction are implemented, but complete lifecycle and ownership semantics are not established.**
 
-The model now associates lifecycle facts with a type or member when the evidence can be scoped. SWIG wrappers provide direct evidence for constructs such as:
+The model associates lifecycle facts with a managed type or generated wrapper when the source evidence can be scoped. Facts record their evidence status, ownership classification where known, operation, last proven edge, missing evidence, source location, and package/source provenance. The source inspector records deterministic lifecycle counters and intentionally uses conservative source patterns rather than claiming a full C# parse. SWIG wrappers provide direct evidence for constructs such as:
 
 - `HandleRef`;
 - `swigCMemOwn`;
-- destruction and `Dispose`;
+- native factory calls, `Dispose`, and managed-to-P/Invoke `delete_*` calls;
 - finalizers;
-- callback/director infrastructure;
-- SWIG-generated exception mechanisms.
+- delegate fields and callback registration/unregistration call sites;
+- SWIG director infrastructure;
+- `getCPtr` dependencies and explicit thread/context guards.
+
+Extracted facts distinguish static evidence status from runtime status. Runtime status remains `NotValidated`; names, comments, generated patterns, and static control flow do not prove runtime safety, callback behavior, thread affinity, or destruction ordering. Package artifact facts carry the acquired package hash and package version; repository-source facts retain the producer and pjproject revision chain independently.
 
 The following remain genuinely unresolved unless supported by sufficient source evidence:
 
@@ -122,6 +125,23 @@ The following remain genuinely unresolved unless supported by sufficient source 
 - complete destruction order among `Endpoint`, accounts, calls, media, transports, and other resources;
 - thread affinity and callback execution context;
 - native memory semantics for specific buffers, parameters, and return values.
+
+The current extraction is not an exhaustive semantic analyzer. Unsupported or incomplete source constructs must remain `Unparsed`, and source candidates that lack ownership or lifetime proof remain `Partial` or `Unknown` with their evidence gap recorded. The lifecycle tests and both mandatory quality targets pass; Phase 2D stays in progress because the remaining acceptance items are not all demonstrated. Phase 2E has not started.
+
+The production-flow integration test acquired and inspected both package baselines. Its lifecycle counters are source-pattern candidate counts, not a denominator for every lifecycle-relevant API or proof of complete semantic coverage:
+
+| Package | Lifecycle types discovered / inspected | Candidates discovered / inspected | Established | Partial | Unknown | Unparsed | Not applicable | Runtime `NotValidated` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `2.17.0.5` | 1,077 / 1,077 | 15,384 / 15,384 | 7,708 | 6,848 | 828 | 0 | 0 | 15,384 |
+| `2.18.0` | 1,085 / 1,085 | 15,552 / 15,552 | 7,788 | 6,928 | 836 | 0 | 0 | 15,552 |
+
+These are static inspection results from the packages identified in `phase2c-native-mapping-baseline-report.md`. Runtime behavior remains unvalidated. Reproduce the baseline run with:
+
+```powershell
+dotnet test --project .\tests\libpjsua2maui.mcp.integrationtests\libpjsua2maui.mcp.integrationtests.csproj -c Release --filter-class libpjsua2maui.mcp.integrationtests.MCP.Phase2CBaselineIntegrationTests
+```
+
+The unit quality targets `QualityGate` and `QualityGateExecutable` both passed with the default 85% threshold: 94.35% line, 85.11% branch, and 97.81% method coverage. These are test-code coverage metrics, not lifecycle evidence coverage.
 
 Known generic SWIG patterns are not used as substitutes for library-specific evidence.
 
