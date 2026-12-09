@@ -430,6 +430,140 @@ public sealed class SourceInspectionTests
     }
 
     [Fact]
+    public void InspectRepositoryMappings_ResolvesExactOverloadSignature()
+    {
+        using var repository = CreateRepository(
+            "class Account { public void modify(int value) { pjsua2PINVOKE.Account_modify__SWIG_0(value); } public void modify(Config config) { pjsua2PINVOKE.Account_modify__SWIG_1(config); } }",
+            "[DllImport(\"pjsua2\", EntryPoint=\"CSharp_libpjsua2fmaui_Account_modify__SWIG_0___\")] internal static extern void Account_modify__SWIG_0(int value);\n[DllImport(\"pjsua2\", EntryPoint=\"CSharp_libpjsua2fmaui_Account_modify__SWIG_1___\")] internal static extern void Account_modify__SWIG_1(Config config);",
+            "void CSharp_libpjsua2fmaui_Account_modify__SWIG_0___(void *jarg1) { pj::Account *arg1 = 0; (arg1)->modify(42); }\nvoid CSharp_libpjsua2fmaui_Account_modify__SWIG_1___(void *jarg1) { pj::Account *arg1 = 0; pj::Config *config = 0; (arg1)->modify(*config); }",
+            "namespace pj { class Account { public: void modify(int value); void modify(const Config& config); void modify(int value, bool force); }; }",
+            "void Account::modify(int value) { }\nvoid Account::modify(const Config& config) { }\nvoid Account::modify(int value, bool force) { }");
+
+        var sources = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["src/Platforms/Windows/pjsua2maui/pjsua2/Account.cs"] = repository.Managed,
+            ["src/Platforms/Windows/pjsua2maui/pjsua2/pjsua2PINVOKE.cs"] = repository.PInvoke,
+            ["src/Platforms/Windows/cpp/pjsua2_wrap.cpp"] = repository.Wrapper
+        };
+
+        var detailed = new SourceInspection().InspectRepositoryMappingsDetailed(CreateAcquisition(repository.RootPath), sources, repository.Descriptor);
+
+        Assert.Contains(detailed.Relationships, item =>
+            item.RelationshipType == "native-wrapper-to-pjproject-declaration"
+            && item.Status == KnowledgeFactStatus.Established
+            && item.Target!.Contains("Account.modify(int)", StringComparison.Ordinal));
+        Assert.Contains(detailed.Relationships, item =>
+            item.RelationshipType == "native-wrapper-to-pjproject-declaration"
+            && item.Status == KnowledgeFactStatus.Established
+            && item.Target!.Contains("Account.modify(", StringComparison.Ordinal)
+            && item.Target.Contains("Config", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void InspectRepositoryMappings_DoesNotPromoteAmbiguousOverloadCall()
+    {
+        using var repository = CreateRepository(
+            "class Account { public void modify() { pjsua2PINVOKE.Account_modify(); } }",
+            "[DllImport(\"pjsua2\", EntryPoint=\"CSharp_libpjsua2fmaui_Account_modify___\")] internal static extern void Account_modify();",
+            "void CSharp_libpjsua2fmaui_Account_modify___(void *jarg1) { pj::Account *arg1 = 0; (arg1)->modify(value); }",
+            "namespace pj { class Account { public: void modify(int value); void modify(const Config& config); }; }",
+            "void Account::modify(int value) { }\nvoid Account::modify(const Config& config) { }");
+
+        var sources = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["src/Platforms/Windows/pjsua2maui/pjsua2/Account.cs"] = repository.Managed,
+            ["src/Platforms/Windows/pjsua2maui/pjsua2/pjsua2PINVOKE.cs"] = repository.PInvoke,
+            ["src/Platforms/Windows/cpp/pjsua2_wrap.cpp"] = repository.Wrapper
+        };
+
+        var detailed = new SourceInspection().InspectRepositoryMappingsDetailed(CreateAcquisition(repository.RootPath), sources, repository.Descriptor);
+
+        Assert.DoesNotContain(detailed.Relationships, item =>
+            item.RelationshipType == "native-wrapper-to-pjproject-declaration"
+            && item.Status == KnowledgeFactStatus.Established);
+        Assert.Contains(detailed.Relationships, item =>
+            item.RelationshipType == "native-wrapper-to-pjproject-declaration"
+            && item.Status == KnowledgeFactStatus.Conflicting);
+    }
+
+    [Theory]
+    [InlineData(true, true, true, true, "x64")]
+    [InlineData(false, false, false, false, null)]
+    [InlineData(true, null, null, null, null)]
+    public void NativeSymbolEvidence_PreservesSymbolInterpretation(
+        bool found,
+        bool? defined,
+        bool? exported,
+        bool? local,
+        string? architecture)
+    {
+        var evidence = new NativeSymbolEvidence("CSharp_libpjsua2fmaui_Account_create", found, defined, exported, local, architecture);
+
+        Assert.Equal("CSharp_libpjsua2fmaui_Account_create", evidence.Symbol);
+        Assert.Equal(found, evidence.Found);
+        Assert.Equal(defined, evidence.Defined);
+        Assert.Equal(exported, evidence.Exported);
+        Assert.Equal(local, evidence.Local);
+        Assert.Equal(architecture, evidence.Architecture);
+    }
+
+    [Theory]
+    [InlineData("2.17.0.5", "97c4f575c2eedb6c4a362a9e9ab9226a1cb22769", "5a457451fa2712ba18e12b01738e8ff3af2b26fd")]
+    [InlineData("2.18.0.0", "7dfdd229f944b5f236b27cc19cdc97c3cf717567", "bd4a7189d83d94237b6f42f3b8274664dbe6ff94")]
+    public void InspectRepositoryMappings_KnownBaselineMismatchRemainsPartial(
+        string packageVersion,
+        string producerRevision,
+        string pjprojectRevision)
+    {
+        using var repository = CreateRepository(
+            "class Account { public void create() { pjsua2PINVOKE.Account_create(); } }",
+            "[DllImport(\"pjsua2\", EntryPoint=\"CSharp_libpjsua2fmaui_Account_create___\")] internal static extern void Account_create();",
+            "void CSharp_libpjsua2fmaui_Account_create___(void *jarg1) { pj::Account *arg1 = 0; (arg1)->create(); }",
+            "namespace pj { class Account { public: void create(); }; }",
+            "void Account::create() { }");
+        var mismatchedDescriptor = new SourceRepositoryDescriptor(
+            repository.Descriptor.RootPath,
+            "https://example.test/libpjsua2maui.git",
+            producerRevision,
+            packageVersion.Equals("2.17.0.5", StringComparison.Ordinal) ? "v2.17.0.5" : "v2.18.0.0",
+            repository.Descriptor.PjprojectRootPath,
+            "https://example.test/pjproject.git",
+            pjprojectRevision);
+        var package = new PackageIdentity("libpjsua2maui");
+        var version = PackageVersion.Parse(packageVersion);
+        var identity = new KnowledgeSetIdentity(package, version);
+        var acquisition = new PackageAcquisitionResult("C:/fixture.nupkg", new KnowledgeManifest(identity, status: KnowledgeManifestStatus.Validated), new PackageDocumentationValidation(version, new Dictionary<string, string>(), [], []));
+        var sources = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["src/Platforms/Windows/pjsua2maui/pjsua2/Account.cs"] = repository.Managed,
+            ["src/Platforms/Windows/pjsua2maui/pjsua2/pjsua2PINVOKE.cs"] = repository.PInvoke,
+            ["src/Platforms/Windows/cpp/pjsua2_wrap.cpp"] = repository.Wrapper
+        };
+
+        var detailed = new SourceInspection().InspectRepositoryMappingsDetailed(acquisition, sources, mismatchedDescriptor);
+
+        Assert.Contains(detailed.Relationships, item =>
+            item.RelationshipType == "pinvoke-to-native-wrapper"
+            && item.Status == KnowledgeFactStatus.Partial);
+    }
+
+    [Fact]
+    public void NativeBinaryEvidence_EmptySymbolSetIsNotEstablished()
+    {
+        var package = new PackageIdentity("libpjsua2maui");
+        var version = PackageVersion.Parse("2.17.0.5");
+        var identity = new KnowledgeSetIdentity(package, version);
+        var artifact = new PackageArtifact(package, version, "runtimes/win-x64/native/pjsua2.dll", ArtifactKind.NativeLibrary, "net10.0-windows10.0.19041", "win-x64");
+        var acquisition = new PackageAcquisitionResult("C:/fixture.nupkg", new KnowledgeManifest(identity, artifacts: [artifact], status: KnowledgeManifestStatus.Validated), new PackageDocumentationValidation(version, new Dictionary<string, string>(), [], []));
+        var provenance = new FactProvenance(identity, ProvenanceKind.PackageArtifact, artifact.RelativePath, evidence: "No symbols requested.");
+
+        var evidence = new NativeBinaryEvidence(identity, artifact.RelativePath, KnowledgePlatform.Windows, artifact.TargetFramework, artifact.RuntimeIdentifier, "x64", null, KnowledgeFactStatus.Unknown, provenance, EvidenceGapReason.InsufficientArtifacts, []);
+
+        Assert.Equal(KnowledgeFactStatus.Unknown, evidence.Status);
+        Assert.Empty(evidence.Symbols);
+    }
+
+    [Fact]
     public void NativeBinaryEvidence_PreservesUnavailableInspectionAsDeterministicGap()
     {
         var package = new PackageIdentity("libpjsua2maui");

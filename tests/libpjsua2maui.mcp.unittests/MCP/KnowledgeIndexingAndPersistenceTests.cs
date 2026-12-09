@@ -319,6 +319,48 @@ public sealed class KnowledgeIndexingAndPersistenceTests
     }
 
     [Fact]
+    public void NativeBinaryEvidenceDtos_PreserveSymbolInterpretationAndRejectInvalidState()
+    {
+        var identity = new KnowledgeSetIdentity(new PackageIdentity("libpjsua2maui"), PackageVersion.Parse("2.17.0.5"));
+        var artifact = new PackageArtifact(identity.Package, identity.PackageVersion, "runtimes/win-x64/native/pjsua2.dll", ArtifactKind.NativeLibrary, "net10.0-windows10.0.19041", "win-x64");
+        var provenance = new FactProvenance(identity, ProvenanceKind.PackageArtifact, artifact.RelativePath, evidence: "symbol evidence");
+        var evidence = new NativeBinaryEvidence(
+            identity,
+            artifact.RelativePath,
+            KnowledgePlatform.Windows,
+            artifact.TargetFramework,
+            artifact.RuntimeIdentifier,
+            "x64",
+            "CSharp_libpjsua2fmaui_Account_create",
+            KnowledgeFactStatus.Established,
+            provenance,
+            null,
+            [
+                new NativeSymbolEvidence("CSharp_libpjsua2fmaui_Account_create", true, true, true, false, "x64")
+            ]);
+
+        var dto = JsonKnowledgeStore.NativeBinaryEvidenceDto.From(evidence);
+        var restored = dto.ToModel(identity);
+
+        Assert.Equal(evidence.ArtifactPath, restored.ArtifactPath);
+        Assert.Equal("x64", restored.Architecture);
+        var restoredSymbol = Assert.Single(restored.Symbols);
+        Assert.True(restoredSymbol.Found);
+        Assert.True(restoredSymbol.Defined);
+        Assert.True(restoredSymbol.Exported);
+        Assert.False(restoredSymbol.Local);
+
+        Assert.Throws<InvalidDataException>(() => new JsonKnowledgeStore.NativeSymbolEvidenceDto().ToModel());
+        Assert.Throws<InvalidDataException>(() => new JsonKnowledgeStore.NativeBinaryEvidenceDto
+        {
+            ArtifactPath = "runtimes/win-x64/native/pjsua2.dll",
+            Platform = "Bad",
+            Status = "Unknown",
+            Provenance = JsonKnowledgeStore.ProvenanceDto.From(provenance)
+        }.ToModel(identity));
+    }
+
+    [Fact]
     public async Task SaveAsync_IsDeterministicForEquivalentCollectionOrder()
     {
         var fixture = CreateExtraction(reverse: false);

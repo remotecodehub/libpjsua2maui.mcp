@@ -91,6 +91,8 @@ The absence of a resolvable declaration or implementation is not turned into a p
 
 The Phase 2C implementation now adds exact P/Invoke-to-wrapper resolution, wrapper invocation classification, constructor/destructor support and package/source compatibility protection. Native binaries are inspected with `llvm-nm`/`nm` or `llvm-readobj`/`dumpbin` when available. Tool absence and missing binaries remain explicit evidence gaps. Native symbol observation does not establish runtime loading or invocation.
 
+Phase 2C hardening also requires empty requested-symbol sets to remain insufficient evidence, exact rather than partial token matching for native symbols, platform-local wrapper correlation, and conservative overload resolution. Overload calls with unknown or ambiguous parameter evidence remain `Conflicting`/`Partial` rather than `Established`.
+
 ### 3.4 Lifecycle, Ownership, Callbacks, Handles, and Disposal
 
 **Status: Outside the scope of Phase 2B completion; existing structural facts do not complete Phase 2D.**

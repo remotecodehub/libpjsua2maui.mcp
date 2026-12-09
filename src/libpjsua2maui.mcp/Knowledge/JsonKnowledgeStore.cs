@@ -321,6 +321,7 @@ public sealed class JsonKnowledgeStore : IKnowledgeStore
         public string? Symbol { get; set; }
         public string? Status { get; set; }
         public string? GapReason { get; set; }
+        public NativeSymbolEvidenceDto[]? Symbols { get; set; }
         public ProvenanceDto? Provenance { get; set; }
 
         public static NativeBinaryEvidenceDto From(NativeBinaryEvidence evidence) => new()
@@ -333,6 +334,7 @@ public sealed class JsonKnowledgeStore : IKnowledgeStore
             Symbol = evidence.Symbol,
             Status = evidence.Status.ToString(),
             GapReason = evidence.GapReason?.ToString(),
+            Symbols = evidence.Symbols.Select(NativeSymbolEvidenceDto.From).ToArray(),
             Provenance = ProvenanceDto.From(evidence.Provenance)
         };
 
@@ -356,7 +358,38 @@ public sealed class JsonKnowledgeStore : IKnowledgeStore
                 gapReason = parsedGap;
             }
 
-            return new NativeBinaryEvidence(identity, ArtifactPath!, platform, TargetFramework, RuntimeIdentifier, Architecture, Symbol, status, Provenance.ToModel(identity), gapReason);
+            var symbols = (Symbols ?? []).Select(item => item.ToModel()).ToArray();
+            return new NativeBinaryEvidence(identity, ArtifactPath!, platform, TargetFramework, RuntimeIdentifier, Architecture, Symbol, status, Provenance.ToModel(identity), gapReason, symbols);
+        }
+    }
+
+    public sealed class NativeSymbolEvidenceDto
+    {
+        public string? Symbol { get; set; }
+        public bool Found { get; set; }
+        public bool? Defined { get; set; }
+        public bool? Exported { get; set; }
+        public bool? Local { get; set; }
+        public string? Architecture { get; set; }
+
+        public static NativeSymbolEvidenceDto From(NativeSymbolEvidence evidence) => new()
+        {
+            Symbol = evidence.Symbol,
+            Found = evidence.Found,
+            Defined = evidence.Defined,
+            Exported = evidence.Exported,
+            Local = evidence.Local,
+            Architecture = evidence.Architecture
+        };
+
+        public NativeSymbolEvidence ToModel()
+        {
+            if (string.IsNullOrWhiteSpace(Symbol))
+            {
+                throw new InvalidDataException("Invalid native symbol evidence.");
+            }
+
+            return new NativeSymbolEvidence(Symbol, Found, Defined, Exported, Local, Architecture);
         }
     }
 

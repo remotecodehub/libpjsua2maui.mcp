@@ -155,8 +155,11 @@ public sealed class PackageKnowledgeExtractor : IPackageKnowledgeExtractor
 
             var platform = GetNativePlatform(nativeArtifact.RelativePath);
             await using var nativeStream = nativeEntry.Open();
-            var entryPoints = sourceContents
+            var matchingWrapperSources = sourceContents
                 .Where(item => item.Key.EndsWith("pjsua2_wrap.cpp", StringComparison.OrdinalIgnoreCase))
+                .Where(item => PlatformMatchesSource(nativeArtifact.RelativePath, item.Key))
+                .ToArray();
+            var entryPoints = matchingWrapperSources
                 .SelectMany(item => RegexMatches(item.Value))
                 .Distinct(StringComparer.Ordinal)
                 .Order(StringComparer.Ordinal)
@@ -180,6 +183,13 @@ public sealed class PackageKnowledgeExtractor : IPackageKnowledgeExtractor
                     NativeBinaryArtifactsNotInspected = sourceCoverage.NativeBinaryArtifactsNotInspected + 1,
                     NativeLinkageRelationshipsUnknown = sourceCoverage.NativeLinkageRelationshipsUnknown + 1
                 }
+            };
+            var foundSymbols = evidence.Symbols.Count(item => item.Found);
+            var missingSymbols = evidence.Symbols.Count(item => !item.Found);
+            sourceCoverage = sourceCoverage with
+            {
+                NativeSymbolsFound = sourceCoverage.NativeSymbolsFound + foundSymbols,
+                NativeSymbolsMissing = sourceCoverage.NativeSymbolsMissing + missingSymbols
             };
         }
 
@@ -278,6 +288,19 @@ public sealed class PackageKnowledgeExtractor : IPackageKnowledgeExtractor
         if (path.Contains("maccatalyst", StringComparison.OrdinalIgnoreCase)) return KnowledgePlatform.MacCatalyst;
         if (path.Contains("win-", StringComparison.OrdinalIgnoreCase)) return KnowledgePlatform.Windows;
         return KnowledgePlatform.Unknown;
+    }
+
+    private static bool PlatformMatchesSource(string artifactPath, string sourcePath)
+    {
+        var platform = GetNativePlatform(artifactPath);
+        return platform switch
+        {
+            KnowledgePlatform.Android => sourcePath.Contains("/Platforms/Android/", StringComparison.OrdinalIgnoreCase),
+            KnowledgePlatform.iOS => sourcePath.Contains("/Platforms/iOS/", StringComparison.OrdinalIgnoreCase),
+            KnowledgePlatform.MacCatalyst => sourcePath.Contains("/Platforms/MacCatalyst/", StringComparison.OrdinalIgnoreCase),
+            KnowledgePlatform.Windows => sourcePath.Contains("/Platforms/Windows/", StringComparison.OrdinalIgnoreCase),
+            _ => false
+        };
     }
 
     private static IReadOnlyList<string> RegexMatches(string content)

@@ -13,7 +13,8 @@ public sealed record NativeBinaryEvidence
         string? symbol,
         KnowledgeFactStatus status,
         FactProvenance provenance,
-        EvidenceGapReason? gapReason = null)
+        EvidenceGapReason? gapReason = null,
+        IReadOnlyList<NativeSymbolEvidence>? symbols = null)
     {
         KnowledgeSet = knowledgeSet ?? throw new ArgumentNullException(nameof(knowledgeSet));
         if (!PackagePathValidator.IsValid(artifactPath))
@@ -29,6 +30,7 @@ public sealed record NativeBinaryEvidence
         Status = status;
         Provenance = provenance ?? throw new ArgumentNullException(nameof(provenance));
         GapReason = gapReason;
+        Symbols = symbols is null ? [] : Array.AsReadOnly(symbols.ToArray());
     }
 
     public KnowledgeSetIdentity KnowledgeSet { get; }
@@ -41,4 +43,5 @@ public sealed record NativeBinaryEvidence
     public KnowledgeFactStatus Status { get; }
     public FactProvenance Provenance { get; }
     public EvidenceGapReason? GapReason { get; }
+    public IReadOnlyList<NativeSymbolEvidence> Symbols { get; }
 }

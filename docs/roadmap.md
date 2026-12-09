@@ -74,6 +74,15 @@ Status: `[~]` implementation is in progress. Exact P/Invoke-to-wrapper and wrapp
 - [~] Distinguish missing source/artifact evidence from ambiguous or unsupported correlation instead of collapsing it into `Unknown`.
 - [~] Add native binary linkage evidence where the available package artifacts can prove it; otherwise record an explicit evidence gap rather than inferring linkage.
 
+Phase 2C evidence currently available:
+- The `2.17.0.5` package is published and was downloaded for independent inspection; SHA-256 is `13891481C5E31F4848D993F7A49348FB00EF2EEC2AD4736CD3DBEE75FC802586`.
+- The `2.17.0.5` package contains 1,334 entries, including four platform-managed assemblies and platform source/native artifacts.
+- The legacy producer and pjproject revisions are available from Git history (`7dfdd229f944b5f236b27cc19cdc97c3cf717567` and `5a457451fa2712ba18e12b01738e8ff3af2b26fd`).
+- The current submodule checkout is `97c4f575c2eedb6c4a362a9e9ab9226a1cb22769` with pjproject gitlink `bd4a7189d83d94237b6f42f3b8274664dbe6ff94`.
+- Package `2.18.0.0` was not available from the configured NuGet feed at validation time.
+- No `llvm-nm`, `nm`, `llvm-readobj`, or `dumpbin` executable was available on the inspected PATH.
+- Native binary export/linkage acceptance therefore remains pending; source-to-source and mismatch protections are implemented and unit-tested.
+
 ### Phase 2D — Lifecycle, ownership and behavioral evidence model
 
 - [ ] Model creation, ownership, native handles, `HandleRef`, `swigCMemOwn`, `Dispose`, finalizers and `delete_*` relationships per applicable type.

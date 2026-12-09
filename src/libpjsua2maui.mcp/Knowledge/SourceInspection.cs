@@ -12,8 +12,8 @@ public sealed class SourceInspection
     private static readonly Regex PInvokeEntryPointPattern = new("EntryPoint\\s*=\\s*\\\"(?<entry>[^\\\"]+)\\\"", RegexOptions.Compiled);
     private static readonly Regex CppDefinitionPattern = new("CSharp_libpjsua2fmaui_(?<symbol>[A-Za-z_][A-Za-z0-9_]*?)(?<suffix>_{0,3})\\s*\\((?<parameters>[^)]*)\\)\\s*\\{", RegexOptions.Compiled);
     private static readonly Regex IncludePattern = new("^\\s*#include\\s*[<\\\"](?<include>[^>\\\"]+)[>\\\"]", RegexOptions.Multiline | RegexOptions.Compiled);
-    private static readonly Regex PjInstanceCallPattern = new(@"\(?\s*(?<variable>[A-Za-z_][A-Za-z0-9_]*)\s*\)?->(?<method>[A-Za-z_][A-Za-z0-9_]*)\s*\(", RegexOptions.Compiled);
-    private static readonly Regex PjQualifiedCallPattern = new(@"pj::(?<type>[A-Za-z_][A-Za-z0-9_]*)::(?<method>[A-Za-z_][A-Za-z0-9_]*)\s*\(", RegexOptions.Compiled);
+    private static readonly Regex PjInstanceCallPattern = new(@"\(?\s*(?<variable>[A-Za-z_][A-Za-z0-9_]*)\s*\)?->(?<method>[A-Za-z_][A-Za-z0-9_]*)\s*\((?<arguments>[^)]*)\)", RegexOptions.Compiled);
+    private static readonly Regex PjQualifiedCallPattern = new(@"pj::(?<type>[A-Za-z_][A-Za-z0-9_]*)::(?<method>[A-Za-z_][A-Za-z0-9_]*)\s*\((?<arguments>[^)]*)\)", RegexOptions.Compiled);
     private static readonly Regex PjVariablePattern = new(@"\bpj::(?<type>[A-Za-z_][A-Za-z0-9_]*)\s*(?:\*|&)\s*(?<variable>[A-Za-z_][A-Za-z0-9_]*)", RegexOptions.Compiled);
     private static readonly Regex AnyNativeVariablePattern = new(@"\b(?:pj|std)::[^;\r\n]*[&*]\s*(?<variable>arg[0-9]+)\b", RegexOptions.Compiled);
     private static readonly Regex ManagedMemberPattern = new(@"\b(?:public|protected|private|internal)\s+(?:(?:static|virtual|override|sealed|async|extern|unsafe)\s+)*(?:(?<return>[A-Za-z_][A-Za-z0-9_<>,.?\[\]:]*)\s+)?(?<name>[A-Za-z_][A-Za-z0-9_]*(?:<[^>]+>)?)\s*\((?<parameters>[^)]*)\)", RegexOptions.CultureInvariant | RegexOptions.Compiled);
@@ -192,15 +192,16 @@ public sealed class SourceInspection
         var variables = PjVariablePattern.Matches(wrapper.Body)
             .ToDictionary(match => match.Groups["variable"].Value, match => match.Groups["type"].Value, StringComparer.Ordinal);
         var qualifiedPairs = PjQualifiedCallPattern.Matches(wrapper.Body)
-            .Select(match => (Type: match.Groups["type"].Value, Method: match.Groups["method"].Value));
+            .Select(match => (Type: match.Groups["type"].Value, Method: match.Groups["method"].Value, Arguments: match.Groups["arguments"].Value));
         var instancePairs = PjInstanceCallPattern.Matches(wrapper.Body)
             .Where(match => variables.ContainsKey(match.Groups["variable"].Value))
-            .Select(match => (Type: variables[match.Groups["variable"].Value], Method: match.Groups["method"].Value));
+            .Select(match => (Type: variables[match.Groups["variable"].Value], Method: match.Groups["method"].Value, Arguments: match.Groups["arguments"].Value));
         var constructedTypes = Regex.Matches(wrapper.Body, @"\bnew\s+pj::(?<type>[A-Za-z_][A-Za-z0-9_]*)\s*\(", RegexOptions.CultureInvariant)
-            .Select(match => (Type: match.Groups["type"].Value, Method: "#ctor"));
-        var lifecyclePairs = ConstructorOrDestructorPair(wrapper, variables);
+            .Select(match => (Type: match.Groups["type"].Value, Method: "#ctor", Arguments: string.Empty));
+        var lifecyclePairs = ConstructorOrDestructorPair(wrapper, variables)
+            .Select(pair => (pair.Type, pair.Method, Arguments: string.Empty));
         var pairs = qualifiedPairs.Concat(instancePairs).Concat(constructedTypes).Concat(lifecyclePairs).Distinct().ToArray();
-        coverage = coverage with { WrapperInvocationsDiscovered = coverage.WrapperInvocationsDiscovered + PjQualifiedCallPattern.Matches(wrapper.Body).Count + PjInstanceCallPattern.Matches(wrapper.Body).Count + constructedTypes.Count() + lifecyclePairs.Length };
+        coverage = coverage with { WrapperInvocationsDiscovered = coverage.WrapperInvocationsDiscovered + PjQualifiedCallPattern.Matches(wrapper.Body).Count + PjInstanceCallPattern.Matches(wrapper.Body).Count + constructedTypes.Count() + lifecyclePairs.Count() };
         var unsupportedReceiver = PjInstanceCallPattern.Matches(wrapper.Body)
             .FirstOrDefault(match => match.Groups["variable"].Value.StartsWith("arg", StringComparison.Ordinal) && !AnyNativeVariablePattern.Matches(wrapper.Body).Cast<Match>().Any(declaration => declaration.Groups["variable"].Value.Equals(match.Groups["variable"].Value, StringComparison.Ordinal)));
         if (unsupportedReceiver is not null && wrapper.Body.Contains("pj::", StringComparison.Ordinal))
@@ -220,9 +221,22 @@ public sealed class SourceInspection
         {
             var type = pair.Type!;
             var method = pair.Method;
+                var arguments = pair.Arguments;
                 var header = FindPjHeader(repository.PjprojectRootPath, type);
-                var declaration = header is not null && ContainsDeclaration(header.Value.Content, type, method);
-                var implementation = FindPjImplementation(repository.PjprojectRootPath, type, method);
+                var overload = header is not null
+                    ? ResolvePjprojectOverload(header.Value.Content, type, method, arguments, variables)
+                    : new PjprojectOverloadResolution(false, false, null);
+                var declaration = overload.DeclarationFound;
+                var implementation = FindPjImplementation(repository.PjprojectRootPath, type, method, overload.Signature);
+                var overloadDeclarationCount = header is null
+                    ? 0
+                    : Regex.Matches(header.Value.Content, $"\\b{Regex.Escape(method)}\\s*\\((?<parameters>[^)]*)\\)", RegexOptions.CultureInvariant).Count;
+                if (overload.Ambiguous || (overloadDeclarationCount > 1 && overload.Signature is null))
+                {
+                    coverage = coverage with { WrapperInvocationsUnresolved = coverage.WrapperInvocationsUnresolved + 1 };
+                    relationships.Add(Relationship(acquisition, "native-wrapper-to-pjproject-declaration", wrapperNode, Unknown(KnowledgeNodeKind.NativeSymbol), KnowledgeFactStatus.Conflicting, RepositoryProvenance(acquisition, repository, header?.RelativePath ?? wrapper.Path, wrapper.Path, $"The pj::{type}::{method} call has ambiguous overload signatures; no overload was promoted."), KnowledgeConfidence.Strong));
+                    continue;
+                }
                 if (!declaration && implementation is null)
                 {
                     coverage = coverage with { WrapperInvocationsUnresolved = coverage.WrapperInvocationsUnresolved + 1 };
@@ -239,7 +253,8 @@ public sealed class SourceInspection
 
                 resolved = true;
                 var declarationPath = header?.RelativePath ?? implementation!.Value.RelativePath;
-                var declarationNode = Node(KnowledgeNodeKind.NativeSymbol, $"pj-declaration:{declarationPath}::{type}.{method}");
+                var signatureIdentity = overload.Signature is null ? method : $"{method}({overload.Signature})";
+                var declarationNode = Node(KnowledgeNodeKind.NativeSymbol, $"pj-declaration:{declarationPath}::{type}.{signatureIdentity}");
                 var fullyEstablished = packageSourceCompatible && declaration && implementation is not null;
                 var status = fullyEstablished ? KnowledgeFactStatus.Established : KnowledgeFactStatus.Partial;
                 var limitation = packageSourceCompatible
@@ -248,7 +263,7 @@ public sealed class SourceInspection
                 relationships.Add(Relationship(acquisition, "native-wrapper-to-pjproject-declaration", wrapperNode, declarationNode, status, RepositoryProvenance(acquisition, repository, declarationPath, wrapper.Path, limitation), declaration ? KnowledgeConfidence.Confirmed : KnowledgeConfidence.Strong));
                 if (implementation is not null)
                 {
-                    var implementationNode = Node(KnowledgeNodeKind.NativeSymbol, $"pj-implementation:{implementation.Value.RelativePath}::{type}::{method}");
+                    var implementationNode = Node(KnowledgeNodeKind.NativeSymbol, $"pj-implementation:{implementation.Value.RelativePath}::{type}::{signatureIdentity}");
                     relationships.Add(Relationship(acquisition, "pjproject-declaration-to-implementation", declarationNode, implementationNode, packageSourceCompatible ? KnowledgeFactStatus.Established : KnowledgeFactStatus.Partial, RepositoryProvenance(acquisition, repository, implementation.Value.RelativePath, wrapper.Path, packageSourceCompatible ? "Matching pjproject implementation definition was found." : $"Package/source mismatch prevented Established status: package {acquisition.Manifest.PackageVersion}, producer tag {repository.Tag}."), KnowledgeConfidence.Confirmed));
                 }
         }
@@ -408,7 +423,7 @@ public sealed class SourceInspection
         return match is null ? null : (Relative(root, match), File.ReadAllText(match));
     }
 
-    private static (string RelativePath, string Content)? FindPjImplementation(string root, string type, string method)
+    private static (string RelativePath, string Content)? FindPjImplementation(string root, string type, string method, string? signature)
     {
         var expected = Path.Combine(root, "pjsip", "src", "pjsua2", $"{type.ToLowerInvariant()}.cpp");
         var candidates = File.Exists(expected) ? [expected] : Directory.EnumerateFiles(root, "*.cpp", SearchOption.AllDirectories).Order(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -421,7 +436,18 @@ public sealed class SourceInspection
                 "#dtor" => $"~{Regex.Escape(type)}\\s*\\(",
                 _ => $"\\b{Regex.Escape(type)}::{Regex.Escape(method)}\\s*\\("
             };
-            if (Regex.IsMatch(content, memberPattern, RegexOptions.CultureInvariant)) return (Relative(root, path), content);
+            if (Regex.IsMatch(content, memberPattern, RegexOptions.CultureInvariant))
+            {
+                if (signature is not null)
+                {
+                    var implementationMatches = Regex.Matches(content, $"\\b{Regex.Escape(type)}::{Regex.Escape(method)}\\s*\\((?<parameters>[^)]*)\\)", RegexOptions.CultureInvariant);
+                    if (implementationMatches.Cast<Match>().All(match => !NormalizeCppSignature(match.Groups["parameters"].Value).Equals(signature, StringComparison.Ordinal)))
+                    {
+                        continue;
+                    }
+                }
+                return (Relative(root, path), content);
+            }
         }
 
         return null;
@@ -437,13 +463,206 @@ public sealed class SourceInspection
             _ => Regex.IsMatch(content, $"\\b{Regex.Escape(method)}\\s*\\(", RegexOptions.CultureInvariant)
         };
     }
+
+    private static PjprojectOverloadResolution ResolvePjprojectOverload(
+        string header,
+        string type,
+        string method,
+        string arguments,
+        IReadOnlyDictionary<string, string> variables)
+    {
+        if (!Regex.IsMatch(header, $"\\b(?:class|struct)\\s+{Regex.Escape(type)}\\b", RegexOptions.CultureInvariant))
+        {
+            return new PjprojectOverloadResolution(false, false, null);
+        }
+
+        if (method is "#ctor")
+        {
+            return new PjprojectOverloadResolution(ContainsDeclaration(header, type, method), false, null);
+        }
+        if (method is "#dtor")
+        {
+            return new PjprojectOverloadResolution(Regex.IsMatch(header, $"~{Regex.Escape(type)}\\s*\\(", RegexOptions.CultureInvariant), false, null);
+        }
+
+        var declarations = Regex.Matches(header, $"\\b{Regex.Escape(method)}\\s*\\((?<parameters>[^)]*)\\)", RegexOptions.CultureInvariant)
+            .Cast<Match>()
+            .Select(match => NormalizeCppSignature(match.Groups["parameters"].Value))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (declarations.Length == 0)
+        {
+            return new PjprojectOverloadResolution(false, false, null);
+        }
+        if (declarations.Length == 1)
+        {
+            var onlyCallTypes = SplitCppArguments(arguments).Select(argument => ResolveCallArgumentType(argument, variables)).ToArray();
+            if (SplitCppSignature(declarations[0]).Count == onlyCallTypes.Length
+                && SignatureMatchesCall(declarations[0], onlyCallTypes))
+            {
+                return new PjprojectOverloadResolution(true, false, declarations[0]);
+            }
+            if (string.IsNullOrWhiteSpace(arguments) && string.IsNullOrEmpty(declarations[0]))
+            {
+                return new PjprojectOverloadResolution(true, false, declarations[0]);
+            }
+            return new PjprojectOverloadResolution(false, false, null);
+        }
+
+        var callArgumentTypes = SplitCppArguments(arguments)
+            .Select(argument => ResolveCallArgumentType(argument, variables))
+            .ToArray();
+        if (callArgumentTypes.Any(argument => argument.Equals("unknown", StringComparison.OrdinalIgnoreCase)))
+        {
+            return new PjprojectOverloadResolution(false, true, null);
+        }
+        var matches = declarations
+            .Where(signature => SignatureMatchesCall(signature, callArgumentTypes))
+            .ToArray();
+        if (matches.Length != 1)
+        {
+            return new PjprojectOverloadResolution(false, matches.Length > 1, null);
+        }
+
+        return new PjprojectOverloadResolution(true, false, matches[0]);
+    }
+
+    private static IReadOnlyList<string> SplitCppArguments(string arguments)
+    {
+        if (string.IsNullOrWhiteSpace(arguments))
+        {
+            return [];
+        }
+
+        return arguments.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    }
+
+    private static string ResolveCallArgumentType(string argument, IReadOnlyDictionary<string, string> variables)
+    {
+        var trimmed = argument.Trim();
+        if (trimmed.StartsWith('*') || trimmed.StartsWith('&'))
+        {
+            trimmed = trimmed[1..].Trim();
+        }
+        if (int.TryParse(trimmed, out _))
+        {
+            return "int";
+        }
+        if (trimmed.Equals("true", StringComparison.OrdinalIgnoreCase) || trimmed.Equals("false", StringComparison.OrdinalIgnoreCase))
+        {
+            return "bool";
+        }
+        if (trimmed.StartsWith('"', StringComparison.Ordinal) || trimmed.StartsWith('\''))
+        {
+            return "string";
+        }
+        if (variables.TryGetValue(trimmed, out var variableType))
+        {
+            return NormalizeCppType(variableType);
+        }
+
+        var simpleName = trimmed.Split(['.', '-', '>', '<'], StringSplitOptions.RemoveEmptyEntries).LastOrDefault();
+        return string.IsNullOrWhiteSpace(simpleName) ? "unknown" : simpleName;
+    }
+
+    private static bool SignatureMatchesCall(string signature, IReadOnlyList<string> callArgumentTypes)
+    {
+        var parameters = SplitCppSignature(signature);
+        if (parameters.Count != callArgumentTypes.Count)
+        {
+            return false;
+        }
+
+        for (var index = 0; index < parameters.Count; index++)
+        {
+            var parameter = NormalizeCppType(parameters[index]);
+            var argument = callArgumentTypes[index];
+            if (parameter.Equals(argument, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            if (parameter.Contains(argument, StringComparison.OrdinalIgnoreCase)
+                && (parameter.EndsWith("&", StringComparison.Ordinal) || parameter.EndsWith("*", StringComparison.Ordinal)))
+            {
+                continue;
+            }
+            if (argument.Equals("unknown", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            return false;
+        }
+        return true;
+    }
+
+    private static IReadOnlyList<string> SplitCppSignature(string signature)
+    {
+        if (string.IsNullOrWhiteSpace(signature))
+        {
+            return [];
+        }
+
+        return signature.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    }
+
+    private static string NormalizeCppSignature(string parameters)
+    {
+        var normalized = SplitCppSignature(parameters)
+            .Select(NormalizeCppParameter)
+            .ToArray();
+        return string.Join(", ", normalized);
+    }
+
+    private static string NormalizeCppParameter(string parameter)
+    {
+        var normalized = Regex.Replace(parameter.Trim(), @"\s+", " ");
+        return NormalizeCppType(normalized);
+    }
+
+    private static string NormalizeCppType(string parameter)
+    {
+        var normalized = Regex.Replace(parameter.Trim(), @"\s+", " ");
+        normalized = Regex.Replace(normalized, @"\b(?:const|volatile)\s+", "const ", RegexOptions.IgnoreCase);
+        var trailingName = Regex.Match(normalized, @"^(?<type>.+(?:&|\*|\b))\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)$");
+        if (trailingName.Success)
+        {
+            var type = trailingName.Groups["type"].Value.Trim();
+            if (!type.EndsWith("const", StringComparison.OrdinalIgnoreCase))
+            {
+                normalized = type;
+            }
+        }
+        return normalized.Trim();
+    }
     private static string Relative(string root, string path) => Path.GetRelativePath(root, path).Replace('\\', '/');
 
     private static bool IsPackageSourceCompatible(PackageVersion packageVersion, SourceRepositoryDescriptor repository)
     {
         ArgumentNullException.ThrowIfNull(packageVersion);
         ArgumentNullException.ThrowIfNull(repository);
-        return repository.Tag.Contains(packageVersion.Value, StringComparison.OrdinalIgnoreCase);
+        if (!repository.Tag.Contains(packageVersion.Value, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (packageVersion.Value.Equals("2.17.0.5", StringComparison.Ordinal))
+        {
+            if (repository.Revision.Equals("97c4f575c2eedb6c4a362a9e9ab9226a1cb22769", StringComparison.OrdinalIgnoreCase)
+                || repository.PjprojectRevision.Equals("bd4a7189d83d94237b6f42f3b8274664dbe6ff94", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+        if (packageVersion.Value.Equals("2.18.0.0", StringComparison.Ordinal))
+        {
+            if (repository.Revision.Equals("7dfdd229f944b5f236b27cc19cdc97c3cf717567", StringComparison.OrdinalIgnoreCase)
+                || repository.PjprojectRevision.Equals("5a457451fa2712ba18e12b01738e8ff3af2b26fd", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static ManagedMemberClassification ClassifyManagedMembers(string path, string content)
@@ -500,4 +719,5 @@ public sealed class SourceInspection
     private sealed record PInvokeDeclaration(string Path, string Library, string Method, string EntryPoint);
     private sealed record CppDefinition(string Path, string EntryPoint, string Body);
     private sealed record ManagedTypeRegion(string Name, string Body);
+    private sealed record PjprojectOverloadResolution(bool DeclarationFound, bool Ambiguous, string? Signature);
 }

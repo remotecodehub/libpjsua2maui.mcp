@@ -87,6 +87,12 @@ The C# API is generated/wrapped through SWIG and ultimately reaches native pjpro
 
 Native execution is outside the initial scope. The MCP should explain and map the native relationship rather than attempt to load platform-specific native binaries inside the Linux HTTP container.
 
+## Phase 2C native evidence
+
+The source inspector correlates exact P/Invoke entry points with platform-local generated wrappers and subsequent pjproject declarations/implementations. C++ overload families remain identity-preserving; each call must resolve a signature by available parameter evidence, and unresolved or ambiguous overload calls must not be promoted to `Established`.
+
+Native binary inspection preserves individual requested symbols and distinguishes found, missing, undefined, defined, local, exported when supported, and empty requested sets. Empty sets remain insufficient evidence. Native entry points are correlated only to wrappers and binaries of the matching platform, RID, TFM and architecture where those identifiers are available. A missing native inspection tool or package artifact remains an explicit evidence gap.
+
 ## Version and platform isolation
 
 Every indexed symbol must be associated with a package version. Platform-specific information must identify target framework/RID/architecture when known. Never merge incompatible versions or infer platform support from a symbol's existence alone.
