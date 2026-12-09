@@ -1,0 +1,39 @@
+﻿{
+    "mcpServers":  {
+                       "filesystem":  {
+                                          "args":  [
+                                                       "-y",
+                                                       "@modelcontextprotocol/server-filesystem",
+                                                       "D:/dev/libpjsua2maui.mcp"
+                                                   ],
+                                          "command":  "npx"
+                                      },
+                       "context7":  {
+                                        "args":  [
+                                                     "-y",
+                                                     "@upstash/context7-mcp"
+                                                 ],
+                                        "command":  "npx"
+                                    },
+                       "sequentialThinking":  {
+                                                  "args":  [
+                                                               "-y",
+                                                               "@modelcontextprotocol/server-sequential-thinking"
+                                                           ],
+                                                  "command":  "npx"
+                                            },
+                                            "sequential-thinking": {
+                                                "type": "stdio",
+                                                "command": "cmd",
+                                                "args": [
+                                                    "/c",
+                                                    "npx",
+                                                    "-y",
+                                                    "@modelcontextprotocol/server-sequential-thinking"
+                                                ],
+                                                "tools": [
+                                                    "*"
+                                                ]
+                                            }
+                   }
+}

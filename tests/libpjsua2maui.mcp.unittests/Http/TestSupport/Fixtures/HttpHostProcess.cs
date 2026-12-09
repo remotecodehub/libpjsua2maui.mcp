@@ -153,7 +153,7 @@ internal sealed class HttpHostProcess : IAsyncDisposable
             "libpjsua2maui.mcp.http",
             "bin",
             configuration,
-            "net10.0",
+            new DirectoryInfo(AppContext.BaseDirectory).Name,
             "libpjsua2maui.mcp.http.dll");
 
         if (!File.Exists(assemblyPath))

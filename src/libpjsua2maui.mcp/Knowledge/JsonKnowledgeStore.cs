@@ -79,7 +79,8 @@ public sealed class JsonKnowledgeStore : IKnowledgeStore
         Associations = value.Associations.Select(AssociationDto.From).ToArray(),
         Relationships = value.Relationships.Select(RelationshipDto.From).ToArray(),
         LifecycleFacts = value.LifecycleFacts.Select(LifecycleFactDto.From).ToArray(),
-        PlatformEvidence = value.PlatformEvidence.Select(PlatformEvidenceDto.From).ToArray()
+        PlatformEvidence = value.PlatformEvidence.Select(PlatformEvidenceDto.From).ToArray(),
+        NativeBinaryEvidence = value.NativeBinaryEvidence.Select(NativeBinaryEvidenceDto.From).ToArray()
     };
 
     private static IndexedKnowledgeSet FromDto(KnowledgeDto dto)
@@ -106,8 +107,9 @@ public sealed class JsonKnowledgeStore : IKnowledgeStore
         var relationships = (dto.Relationships ?? throw new InvalidDataException("Relationships are required.")).Select(r => r.ToModel(identity, artifactMap, symbolMap)).ToArray();
         var lifecycleFacts = (dto.LifecycleFacts ?? []).Select(f => f.ToModel(identity)).ToArray();
         var platformEvidence = (dto.PlatformEvidence ?? []).Select(f => f.ToModel(identity)).ToArray();
+        var nativeBinaryEvidence = (dto.NativeBinaryEvidence ?? []).Select(f => f.ToModel(identity)).ToArray();
         var manifest = new KnowledgeManifest(identity, dto.Metadata ?? throw new InvalidDataException("Metadata is required."), artifacts, status);
-        return new IndexedKnowledgeSet(manifest, symbols, docs, associations, unassociated, relationships, lifecycleFacts, platformEvidence);
+        return new IndexedKnowledgeSet(manifest, symbols, docs, associations, unassociated, relationships, lifecycleFacts, platformEvidence, nativeBinaryEvidence: nativeBinaryEvidence);
     }
 
     private static bool TryParseEnum<T>(string? value, out T result) where T : struct, Enum
@@ -140,6 +142,7 @@ public sealed class JsonKnowledgeStore : IKnowledgeStore
         public RelationshipDto[]? Relationships { get; set; }
         public LifecycleFactDto[]? LifecycleFacts { get; set; }
         public PlatformEvidenceDto[]? PlatformEvidence { get; set; }
+        public NativeBinaryEvidenceDto[]? NativeBinaryEvidence { get; set; }
     }
 
     public sealed class ArtifactDto
@@ -305,6 +308,55 @@ public sealed class JsonKnowledgeStore : IKnowledgeStore
             if (Subject is null || !TryParseEnum(Platform, out KnowledgePlatform platform) || !TryParseEnum(ManagedAssembly, out PlatformArtifactStatus managed) || !TryParseEnum(NativeArtifact, out PlatformArtifactStatus native) || !TryParseEnum(Confidence, out KnowledgeConfidence confidence)) throw new InvalidDataException("Invalid platform evidence.");
             if (!TryParseEnum(ManagedSource ?? PlatformArtifactStatus.Unknown.ToString(), out PlatformArtifactStatus managedSource) || !TryParseEnum(NativeSource ?? PlatformArtifactStatus.Unknown.ToString(), out PlatformArtifactStatus nativeSource) || !TryParseEnum(NativeHeader ?? PlatformArtifactStatus.Unknown.ToString(), out PlatformArtifactStatus nativeHeader) || !TryParseEnum(Runtime ?? PlatformRuntimeStatus.NotValidated.ToString(), out PlatformRuntimeStatus runtime)) throw new InvalidDataException("Invalid platform source or runtime evidence.");
             return new PlatformEvidence(identity, Subject.ToModel(), platform, TargetFramework, RuntimeIdentifier, managed, native, confidence, Provenance?.ToModel(identity), Limitations, managedSource, nativeSource, nativeHeader, runtime, ArtifactPaths);
+        }
+    }
+
+    public sealed class NativeBinaryEvidenceDto
+    {
+        public string? ArtifactPath { get; set; }
+        public string? Platform { get; set; }
+        public string? TargetFramework { get; set; }
+        public string? RuntimeIdentifier { get; set; }
+        public string? Architecture { get; set; }
+        public string? Symbol { get; set; }
+        public string? Status { get; set; }
+        public string? GapReason { get; set; }
+        public ProvenanceDto? Provenance { get; set; }
+
+        public static NativeBinaryEvidenceDto From(NativeBinaryEvidence evidence) => new()
+        {
+            ArtifactPath = evidence.ArtifactPath,
+            Platform = evidence.Platform.ToString(),
+            TargetFramework = evidence.TargetFramework,
+            RuntimeIdentifier = evidence.RuntimeIdentifier,
+            Architecture = evidence.Architecture,
+            Symbol = evidence.Symbol,
+            Status = evidence.Status.ToString(),
+            GapReason = evidence.GapReason?.ToString(),
+            Provenance = ProvenanceDto.From(evidence.Provenance)
+        };
+
+        public NativeBinaryEvidence ToModel(KnowledgeSetIdentity identity)
+        {
+            if (!PackagePathValidator.IsValid(ArtifactPath) ||
+                !TryParseEnum(Platform, out KnowledgePlatform platform) ||
+                !TryParseEnum(Status, out KnowledgeFactStatus status) ||
+                Provenance is null)
+            {
+                throw new InvalidDataException("Invalid native binary evidence.");
+            }
+
+            EvidenceGapReason? gapReason = null;
+            if (GapReason is not null)
+            {
+                if (!TryParseEnum(GapReason, out EvidenceGapReason parsedGap))
+                {
+                    throw new InvalidDataException("Invalid native binary evidence gap reason.");
+                }
+                gapReason = parsedGap;
+            }
+
+            return new NativeBinaryEvidence(identity, ArtifactPath!, platform, TargetFramework, RuntimeIdentifier, Architecture, Symbol, status, Provenance.ToModel(identity), gapReason);
         }
     }
 

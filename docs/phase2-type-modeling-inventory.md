@@ -50,6 +50,8 @@ The extractor exposes `PackageExtractionResult.SourceCoverage`; its denominators
 | `WrapperInvocationsDiscovered` / `WrapperInvocationsResolvedToPjprojectDeclaration` | supported instance/qualified pjproject calls and declaration resolutions |
 | `PjprojectDeclarationsResolvedToImplementation` | declaration calls with a matching pjproject implementation |
 
+Phase 2C additionally exposes P/Invoke unresolved counts, wrapper invocation unresolved counts, pjproject declaration/implementation denominators and native binary artifact/symbol/linkage counters. Native binary counters distinguish inspected artifacts, unavailable inspections, found/missing/ambiguous symbols and established/partial/unknown linkage relationships.
+
 For the local pinned-source focused validation, each of the four platform source sets produced the same deterministic
 managed-to-SWIG counters: 29 types, 50 members/applicable members, 31 members with direct calls, 19 applicable members
 without a direct call, 42 direct calls, 3,314 P/Invoke declarations, 3,308 declarations resolved to generated wrapper

@@ -95,14 +95,18 @@ public sealed class SourceInspection
         var managedSources = packageSources.Where(item => item.Key.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && item.Key.Contains("/pjsua2/", StringComparison.OrdinalIgnoreCase) && !item.Key.EndsWith("pjsua2PINVOKE.cs", StringComparison.OrdinalIgnoreCase)).OrderBy(item => item.Key, StringComparer.Ordinal).ToArray();
         var pinvoke = packageSources.Where(item => item.Key.EndsWith("pjsua2PINVOKE.cs", StringComparison.OrdinalIgnoreCase)).SelectMany(item => ParsePInvokes(item.Key, item.Value)).OrderBy(item => item.Path, StringComparer.Ordinal).ThenBy(item => item.Method, StringComparer.Ordinal).ToArray();
         var wrappers = packageSources.Where(item => item.Key.EndsWith("pjsua2_wrap.cpp", StringComparison.OrdinalIgnoreCase)).SelectMany(item => ParseCppDefinitions(item.Key, item.Value)).OrderBy(item => item.Path, StringComparer.Ordinal).ThenBy(item => item.EntryPoint, StringComparer.Ordinal).ToArray();
+        var resolvedWrapperDeclarationCount = pinvoke.Count(item => wrappers.Count(wrapper => wrapper.EntryPoint.Equals(item.EntryPoint, StringComparison.Ordinal) && SamePlatform(wrapper.Path, item.Path)) == 1);
+        var packageTagCompatible = IsPackageSourceCompatible(acquisition.Manifest.PackageVersion, repository);
         var coverage = new SourceInspectionCoverage
         {
             ManagedTypesDiscovered = managedSources.Sum(item => CSharpTypePattern.Matches(item.Value).Count),
             ManagedMembersDiscovered = managedSources.Sum(item => CountManagedMembers(item.Value)),
             SwigCallsDiscovered = managedSources.Sum(item => PInvokeCallPattern.Matches(item.Value).Count),
             PInvokeDeclarationsDiscovered = pinvoke.Select(item => $"{item.Path}|{item.Method}|{item.EntryPoint}").Distinct(StringComparer.Ordinal).Count(),
-            PInvokeDeclarationsResolvedToWrapper = pinvoke.Count(item => wrappers.Count(wrapper => wrapper.EntryPoint.Equals(item.EntryPoint, StringComparison.Ordinal) && SamePlatform(wrapper.Path, item.Path)) == 1),
-            WrapperDefinitionsDiscovered = wrappers.Select(item => $"{item.Path}|{item.EntryPoint}").Distinct(StringComparer.Ordinal).Count()
+            PInvokeDeclarationsResolvedToWrapper = resolvedWrapperDeclarationCount,
+            PInvokeDeclarationsUnresolved = pinvoke.Select(item => $"{item.Path}|{item.Method}|{item.EntryPoint}").Distinct(StringComparer.Ordinal).Count() - resolvedWrapperDeclarationCount,
+            WrapperDefinitionsDiscovered = wrappers.Select(item => $"{item.Path}|{item.EntryPoint}").Distinct(StringComparer.Ordinal).Count(),
+            UnsupportedUnparsedConstructs = 0
         };
         var membersWithCalls = new HashSet<string>(StringComparer.Ordinal);
         var resolvedSwigCalls = 0;
@@ -161,8 +165,11 @@ public sealed class SourceInspection
 
                 var wrapper = wrapperCandidates[0];
                 var wrapperNode = Node(KnowledgeNodeKind.WrapperSymbol, $"wrapper:{wrapper.Path}::{wrapper.EntryPoint}");
-                results.Add(Relationship(acquisition, "pinvoke-to-native-wrapper", pinvokeNode, wrapperNode, KnowledgeFactStatus.Established, RepositoryProvenance(acquisition, repository, wrapper.Path, managed.Key, "The exact P/Invoke entry point has a matching generated C++ definition."), KnowledgeConfidence.Confirmed));
-                AddPjprojectMappings(acquisition, repository, wrapper, wrapperNode, results, diagnostics, ref coverage);
+                var mismatchEvidence = packageTagCompatible
+                    ? "The exact P/Invoke entry point has a matching generated C++ definition."
+                    : $"Package {acquisition.Manifest.PackageVersion} does not match producer source tag {repository.Tag}; the native mapping is not promoted to Established.";
+                results.Add(Relationship(acquisition, "pinvoke-to-native-wrapper", pinvokeNode, wrapperNode, packageTagCompatible ? KnowledgeFactStatus.Established : KnowledgeFactStatus.Partial, RepositoryProvenance(acquisition, repository, wrapper.Path, managed.Key, mismatchEvidence), packageTagCompatible ? KnowledgeConfidence.Confirmed : KnowledgeConfidence.Strong));
+                AddPjprojectMappings(acquisition, repository, wrapper, wrapperNode, results, diagnostics, ref coverage, packageTagCompatible);
             }
         }
 
@@ -175,11 +182,12 @@ public sealed class SourceInspection
             ManagedMembersNotApplicable = memberClassification.NotApplicable,
             ManagedMembersApplicabilityUnknown = memberClassification.Unknown,
             ManagedMembersUnparsed = memberClassification.Unparsed,
-            SwigCallsResolvedToPInvoke = resolvedSwigCalls
+            SwigCallsResolvedToPInvoke = resolvedSwigCalls,
+            UnsupportedUnparsedConstructs = diagnostics.Count(item => item.Kind == SourceInspectionDiagnosticKind.Unparsed)
         }, diagnostics);
     }
 
-    private static void AddPjprojectMappings(PackageAcquisitionResult acquisition, SourceRepositoryDescriptor repository, CppDefinition wrapper, KnowledgeNodeReference wrapperNode, ICollection<KnowledgeRelationship> relationships, ICollection<SourceInspectionDiagnostic> diagnostics, ref SourceInspectionCoverage coverage)
+    private static void AddPjprojectMappings(PackageAcquisitionResult acquisition, SourceRepositoryDescriptor repository, CppDefinition wrapper, KnowledgeNodeReference wrapperNode, ICollection<KnowledgeRelationship> relationships, ICollection<SourceInspectionDiagnostic> diagnostics, ref SourceInspectionCoverage coverage, bool packageSourceCompatible)
     {
         var variables = PjVariablePattern.Matches(wrapper.Body)
             .ToDictionary(match => match.Groups["variable"].Value, match => match.Groups["type"].Value, StringComparer.Ordinal);
@@ -188,9 +196,11 @@ public sealed class SourceInspection
         var instancePairs = PjInstanceCallPattern.Matches(wrapper.Body)
             .Where(match => variables.ContainsKey(match.Groups["variable"].Value))
             .Select(match => (Type: variables[match.Groups["variable"].Value], Method: match.Groups["method"].Value));
+        var constructedTypes = Regex.Matches(wrapper.Body, @"\bnew\s+pj::(?<type>[A-Za-z_][A-Za-z0-9_]*)\s*\(", RegexOptions.CultureInvariant)
+            .Select(match => (Type: match.Groups["type"].Value, Method: "#ctor"));
         var lifecyclePairs = ConstructorOrDestructorPair(wrapper, variables);
-        var pairs = qualifiedPairs.Concat(instancePairs).Concat(lifecyclePairs).Distinct().ToArray();
-        coverage = coverage with { WrapperInvocationsDiscovered = coverage.WrapperInvocationsDiscovered + PjQualifiedCallPattern.Matches(wrapper.Body).Count + PjInstanceCallPattern.Matches(wrapper.Body).Count + lifecyclePairs.Length };
+        var pairs = qualifiedPairs.Concat(instancePairs).Concat(constructedTypes).Concat(lifecyclePairs).Distinct().ToArray();
+        coverage = coverage with { WrapperInvocationsDiscovered = coverage.WrapperInvocationsDiscovered + PjQualifiedCallPattern.Matches(wrapper.Body).Count + PjInstanceCallPattern.Matches(wrapper.Body).Count + constructedTypes.Count() + lifecyclePairs.Length };
         var unsupportedReceiver = PjInstanceCallPattern.Matches(wrapper.Body)
             .FirstOrDefault(match => match.Groups["variable"].Value.StartsWith("arg", StringComparison.Ordinal) && !AnyNativeVariablePattern.Matches(wrapper.Body).Cast<Match>().Any(declaration => declaration.Groups["variable"].Value.Equals(match.Groups["variable"].Value, StringComparison.Ordinal)));
         if (unsupportedReceiver is not null && wrapper.Body.Contains("pj::", StringComparison.Ordinal))
@@ -199,11 +209,13 @@ public sealed class SourceInspection
         }
         if (pairs.Length == 0)
         {
+            coverage = coverage with { WrapperInvocationsUnresolved = coverage.WrapperInvocationsUnresolved + 1 };
             relationships.Add(Relationship(acquisition, "native-wrapper-to-pjproject", wrapperNode, Unknown(KnowledgeNodeKind.NativeSymbol), KnowledgeFactStatus.Unknown, RepositoryProvenance(acquisition, repository, wrapper.Path, null, "The wrapper definition contains no resolvable pj:: type/member invocation."), KnowledgeConfidence.Strong));
             return;
         }
 
         var resolved = false;
+        coverage = coverage with { PjprojectDeclarationsDiscovered = coverage.PjprojectDeclarationsDiscovered + pairs.Length };
         foreach (var pair in pairs)
         {
             var type = pair.Type!;
@@ -211,27 +223,41 @@ public sealed class SourceInspection
                 var header = FindPjHeader(repository.PjprojectRootPath, type);
                 var declaration = header is not null && ContainsDeclaration(header.Value.Content, type, method);
                 var implementation = FindPjImplementation(repository.PjprojectRootPath, type, method);
-                if (!declaration && implementation is null) continue;
+                if (!declaration && implementation is null)
+                {
+                    coverage = coverage with { WrapperInvocationsUnresolved = coverage.WrapperInvocationsUnresolved + 1 };
+                    continue;
+                }
 
                 coverage = coverage with
                 {
                     WrapperInvocationsResolvedToPjprojectDeclaration = coverage.WrapperInvocationsResolvedToPjprojectDeclaration + (declaration ? 1 : 0),
+                    PjprojectDeclarationsResolved = coverage.PjprojectDeclarationsResolved + (declaration ? 1 : 0),
+                    PjprojectImplementationsDiscovered = coverage.PjprojectImplementationsDiscovered + (implementation is not null ? 1 : 0),
                     PjprojectDeclarationsResolvedToImplementation = coverage.PjprojectDeclarationsResolvedToImplementation + (implementation is not null ? 1 : 0)
                 };
 
                 resolved = true;
                 var declarationPath = header?.RelativePath ?? implementation!.Value.RelativePath;
                 var declarationNode = Node(KnowledgeNodeKind.NativeSymbol, $"pj-declaration:{declarationPath}::{type}.{method}");
-                var status = declaration && implementation is not null ? KnowledgeFactStatus.Established : KnowledgeFactStatus.Partial;
-                relationships.Add(Relationship(acquisition, "native-wrapper-to-pjproject-declaration", wrapperNode, declarationNode, status, RepositoryProvenance(acquisition, repository, declarationPath, wrapper.Path, $"Generated wrapper calls pj::{type}::{method}; declaration evidence was resolved."), declaration ? KnowledgeConfidence.Confirmed : KnowledgeConfidence.Strong));
+                var fullyEstablished = packageSourceCompatible && declaration && implementation is not null;
+                var status = fullyEstablished ? KnowledgeFactStatus.Established : KnowledgeFactStatus.Partial;
+                var limitation = packageSourceCompatible
+                    ? $"Generated wrapper calls pj::{type}::{method}; declaration evidence was resolved."
+                    : $"Package {acquisition.Manifest.PackageVersion} does not match producer source tag {repository.Tag}; the pjproject relationship is not promoted to Established.";
+                relationships.Add(Relationship(acquisition, "native-wrapper-to-pjproject-declaration", wrapperNode, declarationNode, status, RepositoryProvenance(acquisition, repository, declarationPath, wrapper.Path, limitation), declaration ? KnowledgeConfidence.Confirmed : KnowledgeConfidence.Strong));
                 if (implementation is not null)
                 {
                     var implementationNode = Node(KnowledgeNodeKind.NativeSymbol, $"pj-implementation:{implementation.Value.RelativePath}::{type}::{method}");
-                    relationships.Add(Relationship(acquisition, "pjproject-declaration-to-implementation", declarationNode, implementationNode, KnowledgeFactStatus.Established, RepositoryProvenance(acquisition, repository, implementation.Value.RelativePath, wrapper.Path, "Matching pjproject implementation definition was found."), KnowledgeConfidence.Confirmed));
+                    relationships.Add(Relationship(acquisition, "pjproject-declaration-to-implementation", declarationNode, implementationNode, packageSourceCompatible ? KnowledgeFactStatus.Established : KnowledgeFactStatus.Partial, RepositoryProvenance(acquisition, repository, implementation.Value.RelativePath, wrapper.Path, packageSourceCompatible ? "Matching pjproject implementation definition was found." : $"Package/source mismatch prevented Established status: package {acquisition.Manifest.PackageVersion}, producer tag {repository.Tag}."), KnowledgeConfidence.Confirmed));
                 }
         }
 
-        if (!resolved) relationships.Add(Relationship(acquisition, "native-wrapper-to-pjproject", wrapperNode, Unknown(KnowledgeNodeKind.NativeSymbol), KnowledgeFactStatus.Unknown, RepositoryProvenance(acquisition, repository, wrapper.Path, null, "No matching pjproject declaration or implementation was found."), KnowledgeConfidence.Strong));
+        if (!resolved)
+        {
+            coverage = coverage with { WrapperInvocationsUnresolved = coverage.WrapperInvocationsUnresolved + 1 };
+            relationships.Add(Relationship(acquisition, "native-wrapper-to-pjproject", wrapperNode, Unknown(KnowledgeNodeKind.NativeSymbol), KnowledgeFactStatus.Unknown, RepositoryProvenance(acquisition, repository, wrapper.Path, null, "No matching pjproject declaration or implementation was found."), KnowledgeConfidence.Strong));
+        }
     }
 
     private static void AddLifecycleFacts(PackageAcquisitionResult acquisition, PackageArtifact artifact, string content, FactProvenance provenance, ICollection<LifecycleFact> lifecycle)
@@ -251,15 +277,27 @@ public sealed class SourceInspection
     private static (string Type, string Method)[] ConstructorOrDestructorPair(CppDefinition wrapper, IReadOnlyDictionary<string, string> variables)
     {
         var constructor = Regex.Match(wrapper.EntryPoint, @"new_(?<type>[A-Za-z_][A-Za-z0-9_]*?)(?:_{1,3})?$", RegexOptions.CultureInvariant);
-        if (constructor.Success && variables.Values.Contains(constructor.Groups["type"].Value, StringComparer.Ordinal))
+        if (constructor.Success)
         {
-            return [(constructor.Groups["type"].Value, "#ctor")];
+            var type = constructor.Groups["type"].Value;
+            if (variables.Values.Contains(type, StringComparer.Ordinal) ||
+                Regex.IsMatch(wrapper.Body, $@"\bpj::{Regex.Escape(type)}\b|\bnew\s+pj::{Regex.Escape(type)}\b", RegexOptions.CultureInvariant))
+            {
+                return [(type, "#ctor")];
+            }
         }
 
         var destructor = Regex.Match(wrapper.EntryPoint, @"delete_(?<type>[A-Za-z_][A-Za-z0-9_]*?)(?:_{1,3})?$", RegexOptions.CultureInvariant);
-        return destructor.Success && variables.Values.Contains(destructor.Groups["type"].Value, StringComparer.Ordinal)
-            ? [(destructor.Groups["type"].Value, "#dtor")]
-            : [];
+        if (destructor.Success)
+        {
+            var type = destructor.Groups["type"].Value;
+            if (variables.Values.Contains(type, StringComparer.Ordinal) ||
+                Regex.IsMatch(wrapper.Body, $@"\bpj::{Regex.Escape(type)}\b|\bdelete\s+(?:arg\d+|[^;]*{Regex.Escape(type)})", RegexOptions.CultureInvariant))
+            {
+                return [(type, "#dtor")];
+            }
+        }
+        return [];
     }
 
     private static LifecycleFact CreateLifecycle(PackageAcquisitionResult acquisition, KnowledgeNodeReference subject, LifecycleFactKind kind, string value, FactProvenance provenance) => new(acquisition.Manifest.Identity, subject, kind, KnowledgeFactStatus.Established, value, provenance, KnowledgeConfidence.Confirmed);
@@ -400,6 +438,13 @@ public sealed class SourceInspection
         };
     }
     private static string Relative(string root, string path) => Path.GetRelativePath(root, path).Replace('\\', '/');
+
+    private static bool IsPackageSourceCompatible(PackageVersion packageVersion, SourceRepositoryDescriptor repository)
+    {
+        ArgumentNullException.ThrowIfNull(packageVersion);
+        ArgumentNullException.ThrowIfNull(repository);
+        return repository.Tag.Contains(packageVersion.Value, StringComparison.OrdinalIgnoreCase);
+    }
 
     private static ManagedMemberClassification ClassifyManagedMembers(string path, string content)
     {

@@ -17,7 +17,8 @@ public sealed record PackageExtractionResult
         SourceInspectionCoverage? sourceCoverage = null,
         IReadOnlyList<SourceInspectionDiagnostic>? sourceDiagnostics = null,
         PackageSymbolInventory? inventory = null,
-        MetadataEnumerationCoverage? metadataEnumerationCoverage = null)
+        MetadataEnumerationCoverage? metadataEnumerationCoverage = null,
+        IReadOnlyList<NativeBinaryEvidence>? nativeBinaryEvidence = null)
     {
         Acquisition = acquisition ?? throw new ArgumentNullException(nameof(acquisition));
         Symbols = Array.AsReadOnly((symbols ?? throw new ArgumentNullException(nameof(symbols))).ToArray());
@@ -27,6 +28,7 @@ public sealed record PackageExtractionResult
         Relationships = Array.AsReadOnly((relationships ?? []).ToArray());
         LifecycleFacts = Array.AsReadOnly((lifecycleFacts ?? []).ToArray());
         PlatformEvidence = Array.AsReadOnly((platformEvidence ?? []).ToArray());
+        NativeBinaryEvidence = Array.AsReadOnly((nativeBinaryEvidence ?? []).OrderBy(item => item.ArtifactPath, StringComparer.Ordinal).ThenBy(item => item.Symbol, StringComparer.Ordinal).ToArray());
         SourceCoverage = sourceCoverage ?? new SourceInspectionCoverage();
         SourceDiagnostics = Array.AsReadOnly((sourceDiagnostics ?? []).ToArray());
         MetadataEnumerationCoverage = metadataEnumerationCoverage;
@@ -42,6 +44,7 @@ public sealed record PackageExtractionResult
     public IReadOnlyList<KnowledgeRelationship> Relationships { get; }
     public IReadOnlyList<LifecycleFact> LifecycleFacts { get; }
     public IReadOnlyList<PlatformEvidence> PlatformEvidence { get; }
+    public IReadOnlyList<NativeBinaryEvidence> NativeBinaryEvidence { get; }
     public SourceInspectionCoverage SourceCoverage { get; }
     public IReadOnlyList<SourceInspectionDiagnostic> SourceDiagnostics { get; }
     public MetadataEnumerationCoverage? MetadataEnumerationCoverage { get; }

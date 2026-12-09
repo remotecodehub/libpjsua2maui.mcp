@@ -142,6 +142,12 @@ The source inspector correlates generated managed members to exact platform-loca
 
 The managed-to-SWIG denominators are exposed by `SourceInspectionCoverage`: managed types and members discovered, members applicable to the generated binding, members with direct calls, direct calls without exact P/Invoke declarations, P/Invoke declarations, declarations resolved to wrappers, and wrapper definitions. These counters describe the exact source artifacts inspected; they are not claims that every package symbol has a native mapping. Generated enums, delegates, opaque `SWIGTYPE_*` types and helpers are classified separately from ordinary managed wrappers. The 2B implementation and CI validation are complete for the demonstrable relationships; 2C native declaration/implementation completeness, 2D lifecycle semantics, and 2E evidence-gate completion remain pending.
 
+## Phase 2C native mapping
+
+The source inspector resolves exact P/Invoke EntryPoints to platform-local wrapper definitions, then correlates wrapper invocations to pjproject declarations and implementations. Constructors, destructors, instance calls, qualified calls and global/static candidates retain exact source provenance. Package/source tag mismatches keep native relationships `Partial` rather than promoting them to `Established`.
+
+Native package artifacts are represented as `NativeBinaryEvidence`. Inspection is static only: an exact tool result establishes a symbol observation for that artifact, while unavailable tools, missing binaries and failed inspection are reported as explicit evidence gaps. Static symbol presence does not claim runtime loading or invocation.
+
 ### Phase 2B audit matrix
 
 | Área | Correção local | Evidência atual | Limitação restante |

@@ -89,6 +89,8 @@ A declaração é procurada na árvore apropriada de headers, incluindo `pjsip/i
 
 A ausência de uma declaração ou implementação resolvível não é convertida em uma conclusão positiva. O elo permanece `Partial` ou `Unknown`.
 
+The Phase 2C implementation now adds exact P/Invoke-to-wrapper resolution, wrapper invocation classification, constructor/destructor support and package/source compatibility protection. Native binaries are inspected with `llvm-nm`/`nm` or `llvm-readobj`/`dumpbin` when available. Tool absence and missing binaries remain explicit evidence gaps. Native symbol observation does not establish runtime loading or invocation.
+
 ### 3.4 Lifecycle, ownership, callbacks, handles e disposal
 
 **Estado: Fora do escopo de conclusão da Phase 2B; facts estruturais existentes não concluem a Phase 2D.**

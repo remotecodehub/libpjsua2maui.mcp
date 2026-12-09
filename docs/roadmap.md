@@ -66,12 +66,13 @@ Status: `[x]` implementation completed and validated by CI for the demonstrable 
 - [x] Resolve parser limitations before declaring an evidence gap; retain `Unparsed` only when the source construct is genuinely unsupported and document the exact limitation.
 
 ### Phase 2C — Exhaustive native mapping
+Status: `[~]` implementation is in progress. Exact P/Invoke-to-wrapper and wrapper-to-pjproject resolution exists, with package/source mismatch protection and explicit binary-inspection evidence. Acceptance is not complete until both supported baselines and native linkage validation are reproduced.
 
-- [ ] Correlate every applicable P/Invoke declaration to generated wrapper definitions and wrapper invocations.
-- [ ] Resolve wrapper invocations to pjproject declarations and implementations when the producer/pjproject sources provide sufficient evidence.
-- [ ] Record the exact last proven edge for every `Partial` relationship and the missing next edge.
-- [ ] Distinguish missing source/artifact evidence from ambiguous or unsupported correlation instead of collapsing them into `Unknown`.
-- [ ] Add native binary linkage evidence where the available package artifacts can prove it; otherwise record an explicit evidence gap rather than inferring linkage.
+- [~] Correlate every applicable P/Invoke declaration to generated wrapper definitions and wrapper invocations.
+- [~] Resolve wrapper invocations to pjproject declarations and implementations when the producer/pjproject sources provide sufficient evidence.
+- [~] Record the exact last proven edge for every `Partial` relationship and the missing next edge.
+- [~] Distinguish missing source/artifact evidence from ambiguous or unsupported correlation instead of collapsing it into `Unknown`.
+- [~] Add native binary linkage evidence where the available package artifacts can prove it; otherwise record an explicit evidence gap rather than inferring linkage.
 
 ### Phase 2D — Lifecycle, ownership and behavioral evidence model
 

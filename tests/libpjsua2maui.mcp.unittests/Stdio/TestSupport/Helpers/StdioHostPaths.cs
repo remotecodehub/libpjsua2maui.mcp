@@ -32,13 +32,14 @@ internal static class StdioHostPaths
         var targetFrameworkDirectory = new DirectoryInfo(AppContext.BaseDirectory);
         var configuration = targetFrameworkDirectory.Parent?.Name
             ?? throw new InvalidOperationException("Unable to determine the test build configuration.");
+        var targetFramework = targetFrameworkDirectory.Name;
 
         var assemblyPath = Path.Combine(
             RepositoryRoot,
             projectPath,
             "bin",
             configuration,
-            "net10.0",
+            targetFramework,
             assemblyName);
 
         if (!File.Exists(assemblyPath))

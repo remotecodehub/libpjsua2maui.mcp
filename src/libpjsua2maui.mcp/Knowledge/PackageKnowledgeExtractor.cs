@@ -4,6 +4,7 @@ using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Xml;
 using System.Xml.Linq;
+using System.Text.RegularExpressions;
 
 namespace libpjsua2maui.mcp.Knowledge;
 
@@ -29,6 +30,7 @@ public sealed class PackageKnowledgeExtractor : IPackageKnowledgeExtractor
         var sourceCoverage = new SourceInspectionCoverage();
         var sourceDiagnostics = new List<SourceInspectionDiagnostic>();
         var sourceContents = new Dictionary<string, string>(StringComparer.Ordinal);
+        var nativeBinaryEvidence = new List<NativeBinaryEvidence>();
         var primaryAssemblies = acquisition.Manifest.Artifacts
             .Where(a => a.Kind == ArtifactKind.ManagedAssembly && IsPrimaryLibAssembly(a))
             .OrderBy(a => a.TargetFramework, StringComparer.Ordinal)
@@ -140,12 +142,53 @@ public sealed class PackageKnowledgeExtractor : IPackageKnowledgeExtractor
             sourceDiagnostics.AddRange(repositoryInspection.Diagnostics);
         }
 
+        var nativeInspector = new NativeBinaryInspector();
+        foreach (var nativeArtifact in acquisition.Manifest.Artifacts
+            .Where(a => a.Kind == ArtifactKind.NativeLibrary)
+            .OrderBy(a => a.RelativePath, StringComparer.Ordinal))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!entries.TryGetValue(nativeArtifact.RelativePath, out var nativeEntry))
+            {
+                continue;
+            }
+
+            var platform = GetNativePlatform(nativeArtifact.RelativePath);
+            await using var nativeStream = nativeEntry.Open();
+            var entryPoints = sourceContents
+                .Where(item => item.Key.EndsWith("pjsua2_wrap.cpp", StringComparison.OrdinalIgnoreCase))
+                .SelectMany(item => RegexMatches(item.Value))
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal)
+                .ToArray();
+            var evidence = await nativeInspector.InspectAsync(acquisition, nativeArtifact, platform, nativeStream, entryPoints, cancellationToken);
+            nativeBinaryEvidence.Add(evidence);
+            sourceCoverage = evidence.Status switch
+            {
+                KnowledgeFactStatus.Established => sourceCoverage with
+                {
+                    NativeBinaryArtifactsInspected = sourceCoverage.NativeBinaryArtifactsInspected + 1,
+                    NativeLinkageRelationshipsEstablished = sourceCoverage.NativeLinkageRelationshipsEstablished + Math.Max(1, entryPoints.Length)
+                },
+                KnowledgeFactStatus.Partial => sourceCoverage with
+                {
+                    NativeBinaryArtifactsInspected = sourceCoverage.NativeBinaryArtifactsInspected + 1,
+                    NativeLinkageRelationshipsPartial = sourceCoverage.NativeLinkageRelationshipsPartial + 1
+                },
+                _ => sourceCoverage with
+                {
+                    NativeBinaryArtifactsNotInspected = sourceCoverage.NativeBinaryArtifactsNotInspected + 1,
+                    NativeLinkageRelationshipsUnknown = sourceCoverage.NativeLinkageRelationshipsUnknown + 1
+                }
+            };
+        }
+
         return new PackageExtractionResult(acquisition, symbols, documentation, associations, unassociated, relationships, lifecycleFacts, platformEvidence, sourceCoverage, sourceDiagnostics, metadataEnumerationCoverage: new MetadataEnumerationCoverage
         {
             ExpectedManagedAssemblies = primaryAssemblies.Length,
             InspectedManagedAssemblies = inspectedAssemblies,
             SymbolEnumerationCompleted = inspectedAssemblies == primaryAssemblies.Length
-        });
+        }, nativeBinaryEvidence: nativeBinaryEvidence);
     }
 
     private static void AddPlatformEvidence(ICollection<PlatformEvidence> evidence, PackageAcquisitionResult acquisition, PackageArtifact assembly, KnowledgePlatform platform, IReadOnlyList<PackageArtifact> nativeArtifacts, IReadOnlyList<PackageArtifact> sourceArtifacts)
@@ -226,6 +269,24 @@ public sealed class PackageKnowledgeExtractor : IPackageKnowledgeExtractor
             KnowledgePlatform.Windows => path.StartsWith("runtimes/win-", StringComparison.OrdinalIgnoreCase),
             _ => false
         };
+    }
+
+    private static KnowledgePlatform GetNativePlatform(string path)
+    {
+        if (path.Contains("android", StringComparison.OrdinalIgnoreCase)) return KnowledgePlatform.Android;
+        if (path.Contains("ios", StringComparison.OrdinalIgnoreCase)) return KnowledgePlatform.iOS;
+        if (path.Contains("maccatalyst", StringComparison.OrdinalIgnoreCase)) return KnowledgePlatform.MacCatalyst;
+        if (path.Contains("win-", StringComparison.OrdinalIgnoreCase)) return KnowledgePlatform.Windows;
+        return KnowledgePlatform.Unknown;
+    }
+
+    private static IReadOnlyList<string> RegexMatches(string content)
+    {
+        return Regex.Matches(content, @"\bCSharp_libpjsua2fmaui_[A-Za-z0-9_]+\b", RegexOptions.CultureInvariant)
+            .Select(match => match.Value)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
     }
 
     private static IEnumerable<SymbolRepresentation> ReadSymbols(MetadataReader reader, PackageAcquisitionResult acquisition, PackageArtifact artifact)

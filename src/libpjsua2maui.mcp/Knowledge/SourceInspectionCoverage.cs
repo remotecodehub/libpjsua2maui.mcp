@@ -16,10 +16,24 @@ public sealed record SourceInspectionCoverage
     public int SwigCallsResolvedToPInvoke { get; init; }
     public int PInvokeDeclarationsDiscovered { get; init; }
     public int PInvokeDeclarationsResolvedToWrapper { get; init; }
+    public int PInvokeDeclarationsUnresolved { get; init; }
     public int WrapperDefinitionsDiscovered { get; init; }
     public int WrapperInvocationsDiscovered { get; init; }
     public int WrapperInvocationsResolvedToPjprojectDeclaration { get; init; }
+    public int WrapperInvocationsUnresolved { get; init; }
+    public int PjprojectDeclarationsDiscovered { get; init; }
+    public int PjprojectDeclarationsResolved { get; init; }
+    public int PjprojectImplementationsDiscovered { get; init; }
     public int PjprojectDeclarationsResolvedToImplementation { get; init; }
+    public int NativeBinaryArtifactsInspected { get; init; }
+    public int NativeBinaryArtifactsNotInspected { get; init; }
+    public int NativeSymbolsFound { get; init; }
+    public int NativeSymbolsMissing { get; init; }
+    public int NativeSymbolsAmbiguous { get; init; }
+    public int NativeLinkageRelationshipsEstablished { get; init; }
+    public int NativeLinkageRelationshipsPartial { get; init; }
+    public int NativeLinkageRelationshipsUnknown { get; init; }
+    public int UnsupportedUnparsedConstructs { get; init; }
 
     public SourceInspectionCoverage Add(SourceInspectionCoverage other)
     {
@@ -39,10 +53,24 @@ public sealed record SourceInspectionCoverage
             SwigCallsResolvedToPInvoke = SwigCallsResolvedToPInvoke + other.SwigCallsResolvedToPInvoke,
             PInvokeDeclarationsDiscovered = PInvokeDeclarationsDiscovered + other.PInvokeDeclarationsDiscovered,
             PInvokeDeclarationsResolvedToWrapper = PInvokeDeclarationsResolvedToWrapper + other.PInvokeDeclarationsResolvedToWrapper,
+            PInvokeDeclarationsUnresolved = PInvokeDeclarationsUnresolved + other.PInvokeDeclarationsUnresolved,
             WrapperDefinitionsDiscovered = WrapperDefinitionsDiscovered + other.WrapperDefinitionsDiscovered,
             WrapperInvocationsDiscovered = WrapperInvocationsDiscovered + other.WrapperInvocationsDiscovered,
             WrapperInvocationsResolvedToPjprojectDeclaration = WrapperInvocationsResolvedToPjprojectDeclaration + other.WrapperInvocationsResolvedToPjprojectDeclaration,
-            PjprojectDeclarationsResolvedToImplementation = PjprojectDeclarationsResolvedToImplementation + other.PjprojectDeclarationsResolvedToImplementation
+            WrapperInvocationsUnresolved = WrapperInvocationsUnresolved + other.WrapperInvocationsUnresolved,
+            PjprojectDeclarationsDiscovered = PjprojectDeclarationsDiscovered + other.PjprojectDeclarationsDiscovered,
+            PjprojectDeclarationsResolved = PjprojectDeclarationsResolved + other.PjprojectDeclarationsResolved,
+            PjprojectImplementationsDiscovered = PjprojectImplementationsDiscovered + other.PjprojectImplementationsDiscovered,
+            PjprojectDeclarationsResolvedToImplementation = PjprojectDeclarationsResolvedToImplementation + other.PjprojectDeclarationsResolvedToImplementation,
+            NativeBinaryArtifactsInspected = NativeBinaryArtifactsInspected + other.NativeBinaryArtifactsInspected,
+            NativeBinaryArtifactsNotInspected = NativeBinaryArtifactsNotInspected + other.NativeBinaryArtifactsNotInspected,
+            NativeSymbolsFound = NativeSymbolsFound + other.NativeSymbolsFound,
+            NativeSymbolsMissing = NativeSymbolsMissing + other.NativeSymbolsMissing,
+            NativeSymbolsAmbiguous = NativeSymbolsAmbiguous + other.NativeSymbolsAmbiguous,
+            NativeLinkageRelationshipsEstablished = NativeLinkageRelationshipsEstablished + other.NativeLinkageRelationshipsEstablished,
+            NativeLinkageRelationshipsPartial = NativeLinkageRelationshipsPartial + other.NativeLinkageRelationshipsPartial,
+            NativeLinkageRelationshipsUnknown = NativeLinkageRelationshipsUnknown + other.NativeLinkageRelationshipsUnknown,
+            UnsupportedUnparsedConstructs = UnsupportedUnparsedConstructs + other.UnsupportedUnparsedConstructs
         };
     }
 }

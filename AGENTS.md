@@ -24,7 +24,7 @@ The repository at `/lib` is a Git submodule currently checked out at `libpjsua2m
 ## Architecture rules
 - Keep the shared MCP implementation in `src/libpjsua2maui.mcp`.
 - Keep transport/hosting concerns in `src/libpjsua2maui.mcp.stdio` and `src/libpjsua2maui.mcp.http`.
-- Keep all tests in `tests/libpjsua2maui.mcp.tests`.
+- Keep unit and integration tests in `tests/libpjsua2maui.mcp.unittests` and `tests/libpjsua2maui.mcp.integrationtests`.
 - Organize tests into `MCP`, `Http`, and `Stdio` top-level folders matching the production boundaries.
 - Keep fixtures, mocks, fakes, stubs, and helpers under the `TestSupport` folder of the test area they serve.
 - Do not duplicate MCP tools, resources, indexing, package inspection, or domain rules between hosts.
@@ -55,7 +55,7 @@ Every implementation stage must build the solution and run relevant tests. Add u
 **Mandatory test quality gate:** From the repository root, run `dotnet tool restore` before invoking repository-local tools. Then run:
 
 ```powershell
-dotnet build ./tests/libpjsua2mcp.tests/libpjsua2mcp.tests.csproj -c Release -t:QualityGate
+dotnet build ./tests/libpjsua2maui.mcp.unittests/libpjsua2maui.mcp.unittests.csproj -c Release -t:QualityGate
 ```
 
 If the target is blocked by an environment/MSBuild invocation problem, capture the full error and use the supplemental executable path without removing or weakening `QualityGate`:
