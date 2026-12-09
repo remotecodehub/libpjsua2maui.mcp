@@ -44,7 +44,7 @@ Status legend: `[ ]` planned, `[~]` in progress, `[x]` complete.
 
 ### Phase 2A — Evidence universe and exhaustive inventory
 
-Phase 2A is complete. The deterministic inventory model, metadata classification, TFM evidence deduplication, XML/source correlation, counters, and focused tests passed the manual validation procedure outside the sandbox. Metadata enumeration is now explicitly proven when all primary managed assemblies are inspected; source/XML correlation remains a separate evidence dimension. Phase 2B's implementation and CI quality validation are complete for the demonstrable managed-to-SWIG relationships; Phase 2C--2E remain pending.
+Phase 2A is complete. The deterministic inventory model, metadata classification, TFM evidence deduplication, XML/source correlation, counters, and focused tests passed the manual validation procedure outside the sandbox. Metadata enumeration is now explicitly proven when all primary managed assemblies are inspected; source/XML correlation remains a separate evidence dimension. Phase 2B is complete for demonstrable managed-to-SWIG relationships. Phase 2C is complete for static native mapping and package distribution evidence; Phase 2D and 2E remain pending.
 
 - [x] Inspect generated SWIG artifacts available from the package/repository. Baseline `2.17.0.5` publishes generated C#, C++ and headers; the producer tag and pjproject gitlink are recorded separately.
 - [x] Establish the complete deterministic package symbol universe and immutable denominators for all relevant types and members.
@@ -56,7 +56,7 @@ Phase 2A is complete. The deterministic inventory model, metadata classification
 
 ### Phase 2B — Exhaustive managed-to-SWIG mapping
 
-Status: `[x]` implementation completed and validated by CI for the demonstrable managed-to-SWIG relationships; unresolved evidence remains explicitly classified and Phase 2C--2E are pending.
+Status: `[x]` implementation completed for the demonstrable managed-to-SWIG relationships; unresolved evidence remains explicitly classified. Phase 2C is complete; Phase 2D and 2E remain pending.
 
 - [x] Correlate the applicable managed types and members present in the inspected baseline source sets, retaining the limitation that focused source denominators are not a claim of package-wide source exhaustiveness.
 - [x] Classify type origin so managed-only/generated/helper/opaque/enum/delegate/native-backed types are not incorrectly forced through the same C# → SWIG → P/Invoke → wrapper chain.
@@ -66,7 +66,7 @@ Status: `[x]` implementation completed and validated by CI for the demonstrable 
 - [x] Resolve parser limitations before declaring an evidence gap; retain `Unparsed` only when the source construct is genuinely unsupported and document the exact limitation.
 
 ### Phase 2C — Exhaustive native mapping
-Status: `[x]` complete. Both NuGet baselines are acquired and inspected by the production flow; platform/RID/architecture correlation, PJ type/member mapping and mismatch protection are documented and tested. Static native-symbol loading is not required.
+Status: `[x]` complete. Both supported NuGet baselines (`2.17.0.5` minimum and current `2.18.0`) are acquired and inspected by the production flow; platform/RID/architecture correlation, pjproject type/member-family mapping and baseline mismatch protection are implemented and tested. Architecture is derived from package RID/path metadata; native binary loading and symbol tooling are not required. This completion is the static mapping acceptance scope and does not claim runtime validation or completion of lifecycle/ownership semantics.
 
 - [x] Correlate every applicable P/Invoke declaration to generated wrapper definitions and wrapper invocations.
 - [x] Resolve wrapper invocations to pjproject declarations and implementations when the producer/pjproject sources provide sufficient evidence.
@@ -79,7 +79,7 @@ Phase 2C evidence currently available:
 - `2.17.0.5`: SHA-256 `13891481C5E31F4848D993F7A49348FB00EF2EEC2AD4736CD3DBEE75FC802586`; 1,334 entries; 4 assemblies; 11 native RIDs; 31 native artifacts.
 - `2.18.0`: SHA-256 `5E621EC8C2A621BA3F7DC945E2A89E06271272EFD92C50CCEC03D251361F43EE`; 1,340 entries; 4 assemblies; 9 native RIDs; 21 native artifacts.
 - The current package removes `iossimulator-x64` and `maccatalyst-x64` relative to `2.17.0.5`; Android `x86_64` remains published.
-- The legacy producer and pjproject revisions are available from Git history (`7dfdd229f944b5f236b27cc19cdc97c3cf717567` and `5a457451fa2712ba18e12b01738e8ff3af2b26fd`).
+- The legacy producer and pjproject revisions are independently pinned as `7dfdd229f944b5f236b27cc19cdc97c3cf717567` and `5a457451fa2712ba18e8ff3af2b26fd`.
 - The current submodule checkout is `97c4f575c2eedb6c4a362a9e9ab9226a1cb22769` with pjproject gitlink `bd4a7189d83d94237b6f42f3b8274664dbe6ff94`.
 - Architecture is derived from package RIDs and artifact paths; native runtime tools are not required.
 - Native binary export/linkage is outside the static mapping scope and is not asserted without a separately reproducible native-symbol evidence source.
@@ -133,4 +133,4 @@ Phase 2C evidence currently available:
 - [ ] Verified code/example retrieval.
 - [ ] Optional isolated validation tools, kept separate from the read-only knowledge core.
 
-A phase must not be marked complete merely because code exists; its acceptance criteria and validation gates must be satisfied.
+A phase must not be marked complete merely because code exists; its acceptance criteria and validation gates must be satisfied. Phase 2C's static package/source acceptance criteria are complete; the CI workflow may be synchronized separately and does not redefine the completed implementation scope.
